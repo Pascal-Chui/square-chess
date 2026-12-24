@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Chess, type Square, type PieceSymbol, type Color } from "chess.js";
 import { Piece, names } from "./Piece";
+import { arrowGeometry, inkColors, point, toggleMark, type Mark, type InkColor } from "./annotations";
 const files = "abcdefgh";
 
 export function squareAt(
@@ -29,6 +30,8 @@ type Gesture = {
   y: number;
   drag: boolean;
   canDrag: boolean;
+  annotation: boolean;
+  right: boolean;
 };
 type Props = {
   fen: string;
@@ -37,6 +40,12 @@ type Props = {
   last?: { from: Square; to: Square };
   showHints: boolean;
   animate: boolean;
+  showCoordinates: boolean;
+  highlightLast: boolean;
+  drawEnabled: boolean;
+  drawMode: boolean;
+  ink: InkColor;
+  clearToken: number;
   onMove: (from: Square, to: Square) => boolean;
 };
 export const Board = memo(function Board({
@@ -46,10 +55,19 @@ export const Board = memo(function Board({
   last,
   showHints,
   animate,
+  showCoordinates, highlightLast, drawEnabled, drawMode, ink, clearToken,
   onMove,
 }: Props) {
   const chess = useMemo(() => new Chess(fen), [fen]);
   const inCheck = chess.isCheck();
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [draft, setDraft] = useState<Mark | null>(null);
+  const [anchor, setAnchor] = useState<Square | null>(null);
+  const anchorRef = useRef<Square | null>(null);
+  function setDrawAnchor(square: Square | null) {
+    anchorRef.current = square;
+    setAnchor(square);
+  }
   const [selected, setSelected] = useState<Square | null>(null);
   const selectedRef = useRef<Square | null>(null);
   const [dragging, setDragging] = useState<{
@@ -93,7 +111,24 @@ export const Board = memo(function Board({
     select(null);
     gesture.current = null;
     setDragging(null);
-  }, [fen, canPlay, flip]);
+    setDraft(null);
+    setDrawAnchor(null);
+  }, [fen, canPlay, flip, drawMode]);
+  useLayoutEffect(() => {
+    setMarks([]);
+    setDraft(null);
+    setDrawAnchor(null);
+  }, [fen, clearToken, drawEnabled]);
+  function mark(from: Square, to: Square) {
+    setMarks(current => toggleMark(current, { from, to, color: ink }));
+    setDrawAnchor(null);
+    setDraft(null);
+  }
+  function drawingTap(s: Square) {
+    const a = anchorRef.current;
+    if (a) mark(a, s);
+    else setDrawAnchor(s);
+  }
   function movable(s: Square) {
     return canPlay && chess.get(s)?.color === chess.turn();
   }
@@ -123,26 +158,34 @@ export const Board = memo(function Board({
     if (dragging) positionGhost(latestPoint.current.x, latestPoint.current.y);
   }, [dragging]);
   function pointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if (!canPlay || !e.isPrimary || e.button !== 0 || gesture.current) return;
+    const annotation = drawEnabled && (e.button === 2 || (drawMode && e.button === 0));
+    if (!e.isPrimary || gesture.current || (!annotation && (!canPlay || e.button !== 0 || drawMode))) return;
     const b = boardRef.current!;
     const s = squareAt(e.clientX, e.clientY, b.getBoundingClientRect(), flip);
     if (!s) return;
     e.preventDefault();
     b.setPointerCapture(e.pointerId);
     gesture.current = {
-      pointer: e.pointerId,
-      origin: s,
-      x: e.clientX,
-      y: e.clientY,
-      drag: false,
-      canDrag: movable(s),
+      pointer: e.pointerId, origin: s, x: e.clientX, y: e.clientY,
+      drag: false, canDrag: !annotation && movable(s),
+      annotation, right: e.button === 2,
     };
   }
   function pointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const a = gesture.current;
-    if (!a || a.pointer !== e.pointerId || !a.canDrag) return;
+    if (!a || a.pointer !== e.pointerId) return;
+    const moved = Math.hypot(e.clientX - a.x, e.clientY - a.y) >= 6;
+    if (a.annotation) {
+      if (!a.drag && !moved) return;
+      a.drag = true;
+      setDrawAnchor(null);
+      const s = squareAt(e.clientX, e.clientY, boardRef.current!.getBoundingClientRect(), flip);
+      setDraft(current => current?.to === s ? current : s ? { from: a.origin, to: s, color: ink } : null);
+      return;
+    }
+    if (!a.canDrag) return;
     latestPoint.current = { x: e.clientX, y: e.clientY };
-    if (!a.drag && Math.hypot(e.clientX - a.x, e.clientY - a.y) >= 6) {
+    if (!a.drag && moved) {
       const p = chess.get(a.origin);
       if (!p) return;
       a.drag = true;
@@ -158,7 +201,15 @@ export const Board = memo(function Board({
     const to = squareAt(e.clientX, e.clientY, b.getBoundingClientRect(), flip);
     gesture.current = null;
     setDragging(null);
+    setDraft(null);
     if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);
+    if (a.annotation) {
+      if (to) {
+        if (a.drag || a.right) mark(a.origin, to);
+        else drawingTap(to);
+      }
+      return;
+    }
     if (a.drag) {
       if (to) {
         pendingDrag.current = { from: a.origin, to };
@@ -170,6 +221,22 @@ export const Board = memo(function Board({
     if (gesture.current?.pointer !== e.pointerId) return;
     gesture.current = null;
     setDragging(null);
+    setDraft(null);
+  }
+  function draw(mark: Mark, key: string, preview = false) {
+    const p = point(mark.from, flip);
+    const color = inkColors[mark.color];
+    if (mark.from === mark.to) return (
+      <span key={key} className={"board-mark" + (preview ? " preview" : "")}
+        data-square-mark={mark.from} style={{left: (p.x - .5) / 8 * 100 + "%", top: (p.y - .5) / 8 * 100 + "%", "--ink": color} as CSSProperties} />
+    );
+    const geom = arrowGeometry(mark.from, mark.to, flip);
+    return (
+      <span key={key} className={"board-arrow" + (preview ? " preview" : "")}
+        data-arrow={mark.from + "-" + mark.to}
+        style={{left: geom.x + "%", top: geom.y + "%", width: geom.width + "%",
+        transform: `translateY(-50%) rotate(${geom.rotation}deg)`, "--ink": color, "--head": geom.head + "%"} as CSSProperties} />
+    );
   }
   function movementStyle(s: Square): CSSProperties | undefined {
     if (!last || s !== last.to || !animate || noAnimation.current) return;
@@ -182,7 +249,7 @@ export const Board = memo(function Board({
   return (
     <div
       ref={boardRef}
-      className={"board " + (dragging ? "dragging" : "")}
+      className={"board " + (dragging ? "dragging" : "") + (drawMode ? " drawing" : "")}
       aria-label="Échiquier"
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
@@ -215,21 +282,21 @@ export const Board = memo(function Board({
               "square",
               (r + c) % 2 ? "dark" : "light",
               selected === s ? "selected" : "",
-              last && (last.from === s || last.to === s) ? "last" : "",
+              highlightLast && last && (last.from === s || last.to === s) ? "last" : "",
               inCheck && p?.type === "k" && p.color === chess.turn()
                 ? "check"
                 : "",
               movable(s) ? "movable" : "",
             ].join(" ")}
             onClick={(e) => {
-              if (e.detail === 0) tap(s);
+              if (e.detail === 0) { if (drawMode && drawEnabled) drawingTap(s); else tap(s); }
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") select(null);
+              if (e.key === "Escape") { select(null); setDrawAnchor(null); setMarks([]); }
             }}
           >
-            {c === 0 && <span className="rank">{rank}</span>}
-            {r === 7 && <span className="file">{letter}</span>}
+            {showCoordinates && c === 0 && <span className="rank">{rank}</span>}
+            {showCoordinates && r === 7 && <span className="file">{letter}</span>}
             {p && (
               <span
                 key={fen + "-" + s}
@@ -249,6 +316,13 @@ export const Board = memo(function Board({
           </button>
         );
       })}
+      {drawEnabled && (
+        <div className="board-annotations" aria-hidden="true">
+          {marks.map(m => draw(m, m.from + "-" + m.to))}
+          {draft && draw(draft, "draft", true)}
+          {anchor && draw({ from: anchor, to: anchor, color: ink }, "anchor", true)}
+        </div>
+      )}
       {dragging && (
         <div className="drag-ghost" ref={ghostRef}>
           <Piece color={dragging.color} type={dragging.type} />

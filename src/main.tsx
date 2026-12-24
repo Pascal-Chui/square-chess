@@ -11,6 +11,8 @@ import Peer, { type DataConnection } from "peerjs";
 import "./style.css";
 import { Board } from "./Board";
 import { Piece } from "./Piece";
+import { inkColors, type InkColor } from "./annotations";
+import { clockRuns, storedSession, type LocalSession } from "./session";
 import { defaultLevel, levelAt, engineOptions, positionCommand, parseBestMove } from "./stockfish";
 import { Home, Setup, Appearance, type Mode } from "./Menu";
 import {
@@ -53,23 +55,20 @@ type Wire =
     }
   | { type: "resign" };
 const base = import.meta.env.BASE_URL;
-const initial = () => {
-  const g = new Chess();
-  try {
-    const p = localStorage.getItem("square-chess-pgn");
-    if (p) g.loadPgn(p);
-  } catch {}
-  return g;
-};
 function App() {
-  const [initialGame] = useState(initial);
+  const [saved] = useState(storedSession);
+  const [initialGame] = useState(() => {
+    const g = new Chess();
+    try { if (saved?.pgn) g.loadPgn(saved.pgn); } catch {}
+    return g;
+  });
   const game = useRef(initialGame),
     [screen, setScreen] = useState<Screen>(roomLink ? "setup" : "home"),
     [appearanceReturn, setAppearanceReturn] = useState<Screen>("home"),
     [setupMode, setSetupMode] = useState<Mode>(roomLink ? "online" : "bot"),
     [setupMinutes, setSetupMinutes] = useState(10),
     [setupDepth, setSetupDepth] = useState(defaultLevel),
-    [hasGame, setHasGame] = useState(initialGame.history().length > 0),
+    [hasGame, setHasGame] = useState(!!saved),
     [theme, setTheme] = useState<BoardTheme>(() =>
       savedPreference("square-board-theme", boards, "royal"),
     ),
@@ -78,14 +77,23 @@ function App() {
     ),
     [showHints, setShowHints] = useState(() => setting("square-hints")),
     [animate, setAnimate] = useState(() => setting("square-animate")),
+    [showCoordinates, setShowCoordinates] = useState(() => setting("square-coordinates")),
+    [showLast, setShowLast] = useState(() => setting("square-last")),
+    [drawEnabled, setDrawEnabled] = useState(() => setting("square-draw")),
+    [autoQueen, setAutoQueen] = useState(() => setting("square-auto-queen", false)),
+    [drawMode, setDrawMode] = useState(false),
+    [ink, setInk] = useState<InkColor>("gold"),
+    [clearToken, clearMarks] = useState(0),
+    [reviewPly, setReviewPly] = useState<number | null>(null),
+    [confirmResign, setConfirmResign] = useState(false),
     [rev, refresh] = useState(0),
-    [mode, setMode] = useState<Mode>("local"),
-    [flip, setFlip] = useState(false),
-    [minutes, setMinutes] = useState(10),
-    [clock, setClock] = useState<Time>([600, 600]),
-    [started, setStarted] = useState(false),
-    [ended, setEnded] = useState(""),
-    [depth, setDepth] = useState(defaultLevel),
+    [mode, setMode] = useState<Mode>(saved?.mode ?? "local"),
+    [flip, setFlip] = useState(saved?.flip ?? false),
+    [minutes, setMinutes] = useState(saved?.minutes ?? 10),
+    [clock, setClock] = useState<Time>(saved?.clock ?? [600, 600]),
+    [started, setStarted] = useState(saved?.started ?? false),
+    [ended, setEnded] = useState(saved?.ended ?? ""),
+    [depth, setDepth] = useState(saved?.depth ?? defaultLevel),
     [thinking, setThinking] = useState(false),
     [botError, setBotError] = useState(false),
     [botAttempt, retryBot] = useState(0),
@@ -110,11 +118,13 @@ function App() {
     connectedRef = useRef(connected),
     startedRef = useRef(started),
     botWorker = useRef<Worker | null>(null);
+  const moveListRef = useRef<HTMLDivElement>(null);
   const g = game.current;
   // Chess history and the legal position are recomputed only when a move changes them.
   const position = useMemo(
     () => ({
       fen: game.current.fen(),
+      pgn: game.current.pgn(),
       moves: game.current.history({ verbose: true }),
       gameOver: game.current.isGameOver(),
       checkmate: game.current.isCheckmate(),
@@ -125,22 +135,67 @@ function App() {
   );
   const { moves, fen } = position;
   const last = moves.at(-1);
+  const viewing = reviewPly !== null && reviewPly < moves.length;
+  const shownPly = viewing ? Math.min(reviewPly!, moves.length) : moves.length;
+  const shownFen = viewing ? (shownPly === 0 ? moves[0]?.before ?? fen : moves[shownPly - 1].after) : fen;
+  const shownLast = viewing ? moves[shownPly - 1] : last;
+  const shownMoves = useMemo(() => moves.slice(0, shownPly), [moves, shownPly]);
+  const navigateMove = useCallback((ply: number) => {
+    const clamped = Math.max(0, Math.min(ply, moves.length));
+    setReviewPly(clamped === moves.length ? null : clamped);
+    setPromo(null);
+  }, [moves.length]);
+  useEffect(() => {
+    if (screen !== "game") return;
+    const keys = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? "")) return;
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+        e.preventDefault();
+        navigateMove(e.key === "Home" ? 0 : e.key === "End" ? moves.length : shownPly + (e.key === "ArrowLeft" ? -1 : 1));
+      }
+      if (e.key === "Escape") {
+        setDrawMode(false); clearMarks(n => n + 1); setPromo(null); setConfirmResign(false);
+      }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [screen, shownPly, moves.length, navigateMove]);
+  useEffect(() => {
+    const list = moveListRef.current;
+    if (!list) return;
+    const selected = list.querySelector<HTMLElement>(".move-current");
+    if (selected) {
+      const row = selected.getBoundingClientRect(), viewport = list.getBoundingClientRect();
+      if (row.bottom > viewport.bottom) list.scrollTop += row.bottom - viewport.bottom + 5;
+      else if (row.top < viewport.top) list.scrollTop -= viewport.top - row.top + 5;
+    } else if (shownPly === 0) list.scrollTop = 0;
+  }, [shownPly, screen, moves.length]);
   const over = position.gameOver || !!ended;
   const myColor = mode === "online" ? (role === "guest" ? "b" : "w") : "w";
   const canPlay =
     screen === "game" &&
-    !over &&
+    !over && !viewing &&
     (mode === "local" ||
       (mode === "bot" && g.turn() === "w" && !thinking) ||
       (mode === "online" && connected && g.turn() === myColor));
   function render() {
     refresh((x) => x + 1);
     setPromo(null);
-    try {
-      if (modeRef.current !== "online")
-        localStorage.setItem("square-chess-pgn", game.current.pgn());
-    } catch {}
   }
+  // Persist full local game metadata. Clock snapshots are written at most once per
+  // displayed second and once on pagehide, never from an online guest or host.
+  useEffect(() => {
+    if (!hasGame || mode === "online") return;
+    const save = () => {
+      const session: LocalSession = { version: 1, mode, pgn: position.pgn,
+        minutes, depth, flip, clock: clockRef.current, started: startedRef.current,
+        ended: endedRef.current };
+      try { localStorage.setItem("square-session-v1", JSON.stringify(session)); } catch {}
+    };
+    save();
+    window.addEventListener("pagehide", save);
+    return () => window.removeEventListener("pagehide", save);
+  }, [hasGame, mode, rev, minutes, depth, flip, started, ended, Math.ceil(clock[0]), Math.ceil(clock[1])]);
   function timeSet(v: Time) {
     clockRef.current = v;
     setClock(v);
@@ -171,6 +226,9 @@ function App() {
     botWorker.current = null;
     setThinking(false);
     setBotError(false);
+    setReviewPly(null);
+    setDrawMode(false);
+    clearMarks(n => n + 1);
     game.current = new Chess();
     timeSet([next * 60, next * 60]);
     start(false);
@@ -193,6 +251,11 @@ function App() {
     setOnlineStatus("");
   }
   function chooseMode(m: Mode) {
+    if (mode === "online" && hasGame && role && !over && (connected || started)) {
+      setNotice("Terminez ou quittez le salon avant de lancer une nouvelle partie.");
+      setScreen("game");
+      return;
+    }
     setSetupMode(m);
     setScreen("setup");
   }
@@ -216,6 +279,8 @@ function App() {
   function goHome() {
     setScreen("home");
     setPromo(null);
+    setReviewPly(null);
+    setDrawMode(false);
   }
   useEffect(() => {
     try {
@@ -223,8 +288,12 @@ function App() {
       localStorage.setItem("square-piece-set", pieceSet);
       localStorage.setItem("square-hints", String(showHints));
       localStorage.setItem("square-animate", String(animate));
+      localStorage.setItem("square-coordinates", String(showCoordinates));
+      localStorage.setItem("square-last", String(showLast));
+      localStorage.setItem("square-draw", String(drawEnabled));
+      localStorage.setItem("square-auto-queen", String(autoQueen));
     } catch {}
-  }, [theme, pieceSet, showHints, animate]);
+  }, [theme, pieceSet, showHints, animate, showCoordinates, showLast, drawEnabled, autoQueen]);
   function apply(from: Square, to: Square, promotion?: PieceSymbol) {
     try {
       const move = game.current.move({ from, to, promotion });
@@ -258,6 +327,7 @@ function App() {
       .filter((m) => m.to === to);
     if (!canPlay || !candidates.length) return false;
     if (candidates.some((m) => m.promotion)) {
+      if (autoQueen) return makeMove(from, to, "q");
       setPromo({ from, to });
       return true;
     }
@@ -352,7 +422,7 @@ function App() {
       if (conn.current !== c) return;
       connectedRef.current = false;
       setConnected(false);
-      setOnlineStatus("Ami déconnecté");
+      setOnlineStatus(roleRef.current === "host" && startedRef.current ? "Ami déconnecté · chronomètre actif" : "Ami déconnecté");
       if (conn.current === c) conn.current = null;
     });
     c.on("error", () => {
@@ -407,6 +477,7 @@ function App() {
   }
   const invite = () => {
     const url = new URL(location.href);
+    url.search = "";
     url.searchParams.set("room", room);
     return url.href;
   };
@@ -431,16 +502,9 @@ function App() {
     const t = setTimeout(() => setNotice(""), 3000);
     return () => clearTimeout(t);
   }, [notice]);
+  const runningClock = clockRuns({mode, screen, role, started, over, minutes, botError});
   useEffect(() => {
-    if (
-      !started ||
-      over ||
-      (screen !== "game" && mode !== "online") ||
-      !minutes ||
-      (mode === "bot" && botError) ||
-      (mode === "online" && (!connected || role === "guest"))
-    )
-      return;
+    if (!runningClock) return;
     let previous = performance.now();
     const id = setInterval(() => {
       const now = performance.now();
@@ -457,7 +521,7 @@ function App() {
       } else if (modeRef.current === "online") publish();
     }, 250);
     return () => clearInterval(id);
-  }, [started, over, minutes, mode, role, connected, rev, screen, botError]);
+  }, [runningClock, rev]);
   useEffect(() => {
     if (screen !== "game" || mode !== "bot" || over || g.turn() !== "b") {
       setThinking(false);
@@ -529,19 +593,22 @@ function App() {
     botWorker.current = null;
     setThinking(false);
     setBotError(false);
+    setReviewPly(null);
+    clearMarks(n => n + 1);
     game.current.undo();
     if (mode === "bot" && game.current.turn() === "b") game.current.undo();
     end("");
     render();
   }
   function resign() {
+    setConfirmResign(false);
     if (over) return;
     if (mode === "online" && role === "guest") {
       conn.current?.send({ type: "resign" } satisfies Wire);
       return;
     }
     end(
-      g.turn() === "w" || mode === "online"
+      g.turn() === "w" || mode === "online" || mode === "bot"
         ? "Les Noirs gagnent — abandon"
         : "Les Blancs gagnent — abandon",
     );
@@ -574,7 +641,7 @@ function App() {
   function player(color: Color) {
     const white = color === "w",
       active = g.turn() === color && !over,
-      captures = moves
+      captures = shownMoves
         .filter((m) => m.color === color && m.captured)
         .map((m) => m.captured!);
     return (
@@ -600,7 +667,7 @@ function App() {
                 <Piece key={i} type={p} color={white ? "b" : "w"} />
               ))
             ) : (
-              <span>{white ? "Pièces ivoire" : "Pièces onyx"}</span>
+              <span>{white ? "Blancs" : "Noirs"}</span>
             )}
           </div>
         </div>
@@ -639,40 +706,21 @@ function App() {
           </span>
         </button>
         <nav className="header-nav" aria-label="Navigation principale">
-          <button
-            className={screen === "home" ? "nav-active" : ""}
-            onClick={goHome}
-          >
-            Accueil
-          </button>
-          {hasGame && (
-            <button
-              className={screen === "game" ? "nav-active" : ""}
-              onClick={() => setScreen("game")}
-            >
-              Partie
+          {hasGame && screen !== "game" && screen !== "home" && (
+            <button onClick={() => setScreen("game")}>Partie</button>
+          )}
+          {screen !== "appearance" && (
+            <button aria-label="Réglages" title="Réglages" onClick={openAppearance}>
+              <span className="nav-gear" aria-hidden="true">⚙</span><span>Réglages</span>
             </button>
           )}
-          <button
-            className={screen === "appearance" ? "nav-active" : ""}
-            onClick={openAppearance}
-          >
-            Apparence
-          </button>
+          {screen === "home" && (
+            <button aria-label="Installer" title="Installer" onClick={async () => {
+              if (install) { await install.prompt(); setInstall(null); }
+              else setInstallHelp(true);
+            }}>↓ <span>Installer</span></button>
+          )}
         </nav>
-        <div className="header-actions">
-          <button
-            className="subtle"
-            onClick={async () => {
-              if (install) {
-                await install.prompt();
-                setInstall(null);
-              } else setInstallHelp(true);
-            }}
-          >
-            ↓ <span>Installer</span>
-          </button>
-        </div>
       </header>
       {screen === "home" && (
         <Home
@@ -681,8 +729,8 @@ function App() {
           onChoose={chooseMode}
           onResume={() => setScreen("game")}
           theme={theme}
-          onThemes={openAppearance}
           onlineActive={connected}
+          onlineRunning={mode === "online" && started && !over && !!minutes}
         />
       )}
       {screen === "setup" && (
@@ -711,6 +759,10 @@ function App() {
           setShowHints={setShowHints}
           animate={animate}
           setAnimate={setAnimate}
+          showCoordinates={showCoordinates} setShowCoordinates={setShowCoordinates}
+          showLast={showLast} setShowLast={setShowLast}
+          drawEnabled={drawEnabled} setDrawEnabled={v => {setDrawEnabled(v); if (!v) setDrawMode(false);}}
+          autoQueen={autoQueen} setAutoQueen={setAutoQueen}
           onBack={() =>
             setScreen(
               appearanceReturn === "appearance" ? "home" : appearanceReturn,
@@ -721,44 +773,25 @@ function App() {
       {screen === "game" && (
         <main className="game-screen">
           <section className="game-area">
-            <div className="topline">
-              <div>
-                <button className="back-link game-back" onClick={goHome}>
-                  ← Accueil
-                </button>
-                <h1>
-                  {mode === "bot"
-                    ? "Contre l’ordinateur"
-                    : mode === "local"
-                      ? "Deux joueurs"
-                      : "Multijoueur"}
-                </h1>
-                <span className="tiny">
-                  {mode === "local"
-                    ? "Partie locale"
-                    : mode === "bot"
-                      ? "Entraînement"
-                      : "Salon privé"}
-                </span>
-              </div>
-              <button
-                className="iconbutton"
-                aria-label="Retourner l’échiquier"
-                title="Retourner l’échiquier"
-                onClick={() => setFlip(!flip)}
-              >
-                ⇅
-              </button>
+            <div className="game-titlebar">
+              <h1>{mode === "bot" ? "Contre l’ordinateur" : mode === "local" ? "Deux joueurs" : "Multijoueur"}</h1>
+              <span>{minutes ? minutes + " min" : "Libre"}{mode === "bot" ? " · " + levelAt(depth).label : ""}</span>
             </div>
             {player(flip ? "w" : "b")}
             <div className="board-frame">
               <Board
-                fen={fen}
+                fen={shownFen}
                 canPlay={canPlay && !promo}
                 flip={flip}
-                last={last}
+                last={shownLast}
                 showHints={showHints}
-                animate={animate}
+                animate={animate && !viewing}
+                showCoordinates={showCoordinates}
+                highlightLast={showLast}
+                drawEnabled={drawEnabled}
+                drawMode={drawMode}
+                ink={ink}
+                clearToken={clearToken}
                 onMove={onBoardMove}
               />
               {promo && (
@@ -794,87 +827,57 @@ function App() {
               )}
             </div>
             {player(flip ? "b" : "w")}
-            <div className="status">
-              <span className={over ? "dot ended" : "dot"} />
-              {status}
-            </div>
-          </section>
-          <aside>
-            <section className="panel game-controls">
-              <div className="panel-heading">
-                <h2>Partie</h2>
-                <button
-                  className="subtle small-button"
-                  onClick={openAppearance}
-                >
-                  Apparence
-                </button>
+            <div className="game-status-row">
+              <div className="status" role="status">
+                <span className={over ? "dot ended" : "dot"} />
+                {viewing ? `Coup ${shownPly} / ${moves.length}` : status}
               </div>
-              {mode === "online" ? (
-                <div className="online">
-                  <p>
-                    {onlineStatus || "Invitez un ami à jouer sur son appareil."}
-                  </p>
-                  <p className="network-note">
-                    Mode bêta · connexion directe entre appareils.
-                  </p>
-                  {role === "host" && room && (
-                    <>
-                      <div className="room-code">{room}</div>
-                      <button
-                        className="primary"
-                        onClick={() => copy(invite())}
-                      >
-                        Copier le lien d’invitation
-                      </button>
-                    </>
-                  )}
-                  {role && (
-                    <button
-                      className="subtle"
-                      onClick={() => {
-                        disconnect();
-                        setHasGame(false);
-                        goHome();
-                      }}
-                    >
-                      Quitter le salon
-                    </button>
-                  )}
-                  {!role && (
-                    <button
-                      className="primary"
-                      onClick={() => chooseMode("online")}
-                    >
-                      Ouvrir un salon
-                    </button>
-                  )}
+              {viewing && <button className="live-button" onClick={() => navigateMove(moves.length)}>Revenir au direct</button>}
+            </div>
+            <div className="board-tools" aria-label="Outils de l’échiquier">
+              <div className="review-controls" aria-label="Parcourir les coups">
+                <button aria-label="Premier coup" title="Début (Home)" disabled={shownPly === 0} onClick={() => navigateMove(0)}>⏮</button>
+                <button aria-label="Coup précédent" title="Précédent (←)" disabled={shownPly === 0} onClick={() => navigateMove(shownPly - 1)}>‹</button>
+                <button aria-label="Coup suivant" title="Suivant (→)" disabled={shownPly === moves.length} onClick={() => navigateMove(shownPly + 1)}>›</button>
+                <button aria-label="Dernier coup" title="Fin (End)" disabled={shownPly === moves.length} onClick={() => navigateMove(moves.length)}>⏭</button>
+              </div>
+              <div className="board-tool-actions">
+                {drawEnabled && <>
+                  <button className={drawMode ? "tool-active" : ""} aria-pressed={drawMode} aria-label="Tracer" title="Tracer des flèches et des cases" onClick={() => setDrawMode(!drawMode)}>↗ <span>Tracer</span></button>
+                  <button aria-label="Effacer les annotations" title="Effacer les annotations" onClick={() => clearMarks(n => n + 1)}>⊗</button>
+                </>}
+                <button aria-label="Retourner l’échiquier" title="Retourner l’échiquier" onClick={() => setFlip(!flip)}>⇅</button>
+              </div>
+            </div>
+            {drawEnabled && drawMode && (
+              <div className="ink-panel">
+                <span>Tracez ou touchez deux cases.</span>
+                <div className="ink-choices" aria-label="Couleur du tracé">
+                  {(["gold", "blue", "red"] as InkColor[]).map(c => (
+                    <button key={c} aria-label={{gold:"Or", blue:"Bleu", red:"Rouge"}[c]} aria-pressed={ink === c}
+                      onClick={() => setInk(c)} style={{"--ink": inkColors[c]} as React.CSSProperties} />
+                  ))}
                 </div>
-              ) : (
-                <>
-                  <div className="game-detail">
-                    <span>Cadence</span>
-                    <strong>
-                      {minutes ? minutes + " min" : "Sans limite"}
-                    </strong>
-                  </div>
-                  {mode === "bot" && (
-                    <div className="game-detail">
-                      <span>Niveau</span>
-                      <strong>
-                        {levelAt(depth).label}
-                      </strong>
-                    </div>
-                  )}
-                  {mode === "bot" && botError && !over && (
-                    <button className="primary" onClick={() => retryBot(n => n + 1)}>Réessayer Stockfish</button>
-                  )}
-                  <button className="primary" onClick={() => chooseMode(mode)}>
-                    Nouvelle partie
-                  </button>
-                </>
-              )}
-            </section>
+              </div>
+            )}
+          </section>
+          <aside className="game-sidebar">
+            {mode === "online" && (
+              <section className="panel online-card">
+                <div className="panel-heading"><h2>Salon privé</h2><span className="beta-tag">Bêta</span></div>
+                <div className="online">
+                  <p>{onlineStatus || "Invitez un ami."}</p>
+                  {started && !over && minutes > 0 && <p className="network-note">Le temps continue si vous ouvrez un autre écran.</p>}
+                  {role === "host" && room && !connected && !over && <>
+                    <div className="room-code">{room}</div>
+                    <button className="primary" onClick={() => copy(invite())}>Copier le lien d’invitation</button>
+                  </>}
+                  {role && (!started || over || !connected) && <button className="subtle" onClick={() => {
+                    disconnect(); setHasGame(false); goHome();
+                  }}>Quitter le salon</button>}
+                </div>
+              </section>
+            )}
             <section className="panel history">
               <div className="panel-heading">
                 <h2>Historique</h2>
@@ -885,15 +888,15 @@ function App() {
                 <span>Blancs</span>
                 <span>Noirs</span>
               </div>
-              <div className="move-list">
+              <div className="move-list" ref={moveListRef}>
                 {moves.length ? (
                   Array.from(
                     { length: Math.ceil(moves.length / 2) },
                     (_, i) => (
                       <div className="move-row" key={i}>
                         <span>{i + 1}.</span>
-                        <span>{moves[i * 2].san}</span>
-                        <span>{moves[i * 2 + 1]?.san || "—"}</span>
+                        <button className={shownPly === i * 2 + 1 ? "move-current" : ""} aria-label={`Coup ${i * 2 + 1} : ${moves[i * 2].san}`} onClick={() => navigateMove(i * 2 + 1)}>{moves[i * 2].san}</button>
+                        {moves[i * 2 + 1] ? <button className={shownPly === i * 2 + 2 ? "move-current" : ""} aria-label={`Coup ${i * 2 + 2} : ${moves[i * 2 + 1].san}`} onClick={() => navigateMove(i * 2 + 2)}>{moves[i * 2 + 1].san}</button> : <span>—</span>}
                       </div>
                     ),
                   )
@@ -903,7 +906,7 @@ function App() {
               </div>
               <div className="tools">
                 <button
-                  disabled={mode === "online" || !moves.length}
+                  disabled={mode === "online" || !moves.length || viewing}
                   onClick={undo}
                   title="Annuler le dernier coup"
                 >
@@ -914,18 +917,21 @@ function App() {
                 </button>
                 <button
                   disabled={over || (mode === "online" && !connected)}
-                  onClick={resign}
+                  onClick={() => setConfirmResign(true)}
                 >
                   Abandonner
                 </button>
               </div>
+              {mode === "bot" && botError && !over && <button className="primary game-new" onClick={() => retryBot(n => n + 1)}>Réessayer Stockfish</button>}
+              {mode !== "online" && <button className="primary game-new" onClick={() => chooseMode(mode)}>Nouvelle partie</button>}
             </section>
           </aside>
         </main>
       )}
-      <footer>
+      {screen !== "game" && <footer>
         Square Chess <span>•</span> Échecs classiques
-      </footer>
+      </footer>}
+      {confirmResign && <div className="modal" onClick={() => setConfirmResign(false)}><div role="dialog" aria-modal="true" aria-label="Abandonner la partie" onClick={e => e.stopPropagation()}><h2>Abandonner la partie ?</h2><p>Ce choix met fin à la partie.</p><div className="confirm-actions"><button onClick={() => setConfirmResign(false)}>Continuer</button><button className="danger" onClick={resign}>Abandonner</button></div></div></div>}
       {notice && (
         <div className="toast" role="status">
           {notice}

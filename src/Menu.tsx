@@ -1,5 +1,5 @@
 import { levels } from "./stockfish";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { Piece } from "./Piece";
 import {
   boards,
@@ -111,16 +111,16 @@ export function Home({
   onChoose,
   onResume,
   theme,
-  onThemes,
   onlineActive,
+  onlineRunning,
 }: {
   hasGame: boolean;
   mode: Mode;
   onChoose: (m: Mode) => void;
   onResume: () => void;
   theme: BoardTheme;
-  onThemes: () => void;
   onlineActive: boolean;
+  onlineRunning: boolean;
 }) {
   return (
     <main className="home-screen">
@@ -138,7 +138,7 @@ export function Home({
                   ? "Contre l’ordinateur"
                   : mode === "online"
                     ? onlineActive
-                      ? "Salon connecté"
+                      ? (onlineRunning ? "Salon connecté · temps actif" : "Salon connecté")
                       : "Salon en ligne"
                     : "Partie locale"}
               </span>
@@ -169,11 +169,6 @@ export function Home({
             </button>
           ))}
         </div>
-        <button className="appearance-link" onClick={onThemes}>
-          <span className="appearance-icon">◈</span>
-          <span>Personnaliser l’échiquier</span>
-          <span aria-hidden="true">→</span>
-        </button>
       </section>
       <section className="home-preview">
         <div className="preview-plinth">
@@ -181,7 +176,7 @@ export function Home({
         </div>
         <div className="preview-caption">
           <span>Votre échiquier</span>
-          <button onClick={onThemes}>Changer d’apparence</button>
+          <span>{getBoard(theme).name}</span>
         </div>
       </section>
     </main>
@@ -338,6 +333,7 @@ export function Appearance({
   setShowHints,
   animate,
   setAnimate,
+  showCoordinates, setShowCoordinates, showLast, setShowLast, drawEnabled, setDrawEnabled, autoQueen, setAutoQueen,
   onBack,
 }: {
   theme: BoardTheme;
@@ -348,16 +344,25 @@ export function Appearance({
   setShowHints: (v: boolean) => void;
   animate: boolean;
   setAnimate: (v: boolean) => void;
+  showCoordinates: boolean; setShowCoordinates: (v: boolean) => void;
+  showLast: boolean; setShowLast: (v: boolean) => void;
+  drawEnabled: boolean; setDrawEnabled: (v: boolean) => void;
+  autoQueen: boolean; setAutoQueen: (v: boolean) => void;
   onBack: () => void;
 }) {
+  const [tab, setTab] = useState<"appearance" | "game">("appearance");
   return (
-    <main className="appearance-screen">
+    <main className={"appearance-screen" + (tab === "game" ? " settings-game" : "")}>
       <section className="appearance-settings">
         <button className="back-link" onClick={onBack}>
           ← Retour
         </button>
-        <h1>Apparence</h1>
-        <p className="setup-subtitle">Composez votre échiquier.</p>
+        <h1>Réglages</h1>
+        <div className="settings-tabs" aria-label="Catégories de réglages">
+          <button aria-pressed={tab === "appearance"} onClick={() => setTab("appearance")}>Apparence</button>
+          <button aria-pressed={tab === "game"} onClick={() => setTab("game")}>Jeu</button>
+        </div>
+        {tab === "appearance" ? <>
         <h2>Échiquier</h2>
         <div className="theme-grid">
           {boards.map((b) => (
@@ -398,6 +403,7 @@ export function Appearance({
             </button>
           ))}
         </div>
+        </> : <>
         <h2>Déplacements</h2>
         <div className="switch-group">
           <label>
@@ -416,12 +422,18 @@ export function Appearance({
               onChange={(e) => setAnimate(e.target.checked)}
             />
           </label>
+          <label><span>Coordonnées de l’échiquier</span><input type="checkbox" checked={showCoordinates} onChange={e => setShowCoordinates(e.target.checked)} /></label>
+          <label><span>Surligner le dernier coup</span><input type="checkbox" checked={showLast} onChange={e => setShowLast(e.target.checked)} /></label>
+          <label><span>Flèches et annotations</span><input type="checkbox" checked={drawEnabled} onChange={e => setDrawEnabled(e.target.checked)} /></label>
+          <label><span>Promotion automatique en dame</span><input type="checkbox" checked={autoQueen} onChange={e => setAutoQueen(e.target.checked)} /></label>
         </div>
+        <p className="engine-note">Sur ordinateur : clic droit pour marquer une case, clic droit et glissement pour tracer. Sur mobile : utilisez Tracer sous l’échiquier. Les marques sont privées.</p>
+        </>}
         <button className="primary start-button" onClick={onBack}>
           Terminé
         </button>
       </section>
-      <section className="appearance-preview">
+      {tab === "appearance" && <section className="appearance-preview">
         <div className="preview-plinth">
           <PreviewBoard theme={theme} />
         </div>
@@ -429,7 +441,7 @@ export function Appearance({
           <span>Aperçu</span>
           <span>{getBoard(theme).name}</span>
         </div>
-      </section>
+      </section>}
     </main>
   );
 }

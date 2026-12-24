@@ -2,15 +2,18 @@
 
 Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivoire, onyx et or.
 
-**Version 0.3.0** · [Jouer](https://pascal-chui.github.io/square-chess/)
+**Version 0.4.0** · [Jouer](https://pascal-chui.github.io/square-chess/)
 
 ## Fonctionnalités
 
-- Accueil avec trois modes de jeu, écran de configuration, partie et réglages d’apparence séparés. Reprise d’une partie locale en cours depuis le menu.
+- Accueil avec trois modes de jeu, écran de configuration, partie et réglages d’apparence séparés. Reprise d’une partie locale ou contre Stockfish depuis le menu, y compris après rechargement avec sa cadence, son niveau, son orientation, son historique et son temps restant.
 - Quatre thèmes d’échiquier (Royal, Forêt, Noyer, Ardoise), deux collections de pièces 2D originales (Ivoire & Or, Atelier), combinables indépendamment. Préférences conservées sur l’appareil.
 - Parties locales à deux joueurs, ordinateur à six niveaux avec Stockfish 19 Lite WASM, exécuté dans un worker séparé via le protocole UCI. Niveaux : Découverte, 1320, 1600, 1900, 2300 et puissance maximale non bridée (budget de réflexion de 2,5 secondes par coup hors contrainte d'horloge). Les Elo sont des cibles indicatives, pas des classements mesurés contre des joueurs humains.
 - Moteur de règles Chess.js : mouvements légaux, échec et mat, roque, prise en passant, promotion, répétition et parties nulles.
 - Centrage des deux atlas sur les contours alpha réels de chacune des 24 pièces et échiquier élargi, quasi bord à bord sur téléphone. Taille relative naturelle préservée.
+- Annotations privées : clic droit sur une case pour la marquer, clic droit et glissement pour tracer une flèche. Sur mobile, bouton Tracer puis glisser ou toucher deux cases. Trois couleurs, suppression et bascule jeu/tracé. Les marques disparaissent lorsque la position affichée change.
+- Historique interactif en lecture seule : premier coup, précédent, suivant, dernier, clic sur la notation, raccourcis ←/→ et Home/End. Le retour au direct rétablit la position réelle sans modifier la partie.
+- Réglages séparés Apparence / Jeu : coordonnées, dernier coup, coups légaux, animation, annotations et promotion automatique en dame (facultative).
 - Chronomètre, historique SAN et copie PGN, retournement de l'échiquier, sélection puis destination au toucher ou au clic, glisser-déposer direct au doigt et à la souris, indicateurs de coups légaux et animation désactivables.
 - Salon en ligne privé via lien / code : WebRTC (PeerJS, service de signalisation public par défaut). L'hôte valide les coups et tient les horloges ; l'invité reçoit l'état. Pas de serveur de parties, classement, compte, persistance en ligne ni reconnexion garantie. Certains réseaux stricts nécessiteront un relais TURN. Ne pas utiliser pour des matchs compétitifs homologués.
 - PWA : installation sur Android/ordinateur compatible et ajout à l'écran d'accueil iOS. Après une première visite réussie sur HTTPS, modes locaux disponibles hors connexion. Le service worker ne fonctionne pas en ouvrant directement index.html.
@@ -67,7 +70,8 @@ La version 19.0.2 du paquet npm `stockfish` est épinglée. Le build copie uniqu
 
 - Stockfish 19 Lite utilise un réseau neuronal réduit à un seul thread pour s'adapter aux hébergements statiques et aux mobiles. Sa force dépend de l'appareil, du niveau et du temps de calcul. Les navigateurs modernes avec WebAssembly sont requis. En cas d'erreur du moteur, le jeu indique l'échec et propose une nouvelle tentative ; aucune IA faible de remplacement n'est utilisée.
 - Le chronomètre n'est pas un arbitre FIDE certifié ; l'expiration du temps est simplifiée, et annuler un coup ne restaure pas le temps écoulé.
-- Un rechargement en local restaure la notation PGN, pas la cadence ni le temps précédent.
+- La version 0.4 sauvegarde une partie hors ligne en cours sur l’appareil (mode, PGN, niveau, cadence, orientation, temps restant et résultat). Les anciennes sauvegardes PGN n’incluaient pas ces réglages et sont importées comme parties locales. Le temps local/ordinateur est suspendu dans les menus.
+- Le chronomètre en ligne appartient à l’hôte : il continue pendant la navigation dans l’application et, une fois la partie commencée, même si l’invité est temporairement déconnecté. La lecture de l’historique ne suspend pas le jeu. Fermer l’onglet de l’hôte ou couper la connexion ne garantit pas la continuité ni la reprise du salon, car il n’y a pas encore de serveur de partie persistant.
 - Le mode en ligne dépend du service PeerJS et de la connectivité WebRTC des deux appareils. Le jeu n'inclut pas de service de rencontre aléatoire ni de matchmaking. Les liens de salon sont des invitations, non des mots de passe.
 - Pas de licence open-source attribuée au code original à ce stade ; les dépendances conservent leurs propres licences. La visibilité publique du dépôt n'impose pas de licence au code original.
 
@@ -75,5 +79,7 @@ La version 19.0.2 du paquet npm `stockfish` est épinglée. Le build copie uniqu
 
 `src/main.tsx` navigation et gestion de partie ; `src/Board.tsx` interactions de l’échiquier ; `src/Menu.tsx` écrans d’accueil et réglages ; `src/themes.ts` registre des thèmes et pièces ; `src/stockfish.ts` commandes UCI et niveaux du moteur ; `src/spriteGeometry.ts` mesures pixel des atlas ; `scripts/prepare-engine.mjs` copie la distribution Stockfish à la compilation ;
 `public/assets/` pièces et icônes ; `scripts/precache.mjs` cache PWA ; `tests/` tests de règles ; `e2e/` tests d’interface navigateur.
+
+Les fonctions de dessin, historique et réglages s’inspirent de comportements documentés sur Chess.com et Lichess sans reproduire leurs interfaces : https://support.chess.com/en/articles/8568781-how-can-i-draw-arrows-on-the-board-like-streamers-do et https://lichess.org/analysis/help.
 
 Le mode en ligne est actuellement bêta : la création du salon et le contact du service de signalisation ont été vérifiés en production, mais le transfert de coups entre deux réseaux distincts reste à valider. Une tentative de liaison dans le navigateur de test n'a pas abouti.

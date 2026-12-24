@@ -53,7 +53,7 @@ test("theme and pieces persist; menu resumes the existing game", async ({
   await sq(page, "e4").click();
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: "Apparence" })
+    .getByRole("button", { name: "Réglages" })
     .click();
   await page.getByRole("button", { name: "Forêt" }).click();
   await page.getByRole("button", { name: "Atelier" }).click();
@@ -68,8 +68,7 @@ test("theme and pieces persist; menu resumes the existing game", async ({
     /chess-pieces-atelier\.png/,
   );
   await page
-    .getByRole("navigation")
-    .getByRole("button", { name: "Accueil" })
+    .getByRole("button", { name: "Square Chess — Accueil" })
     .click();
   await expect(
     page.getByRole("button", { name: /Reprendre la partie/ }),
@@ -171,7 +170,7 @@ test("touch layout uses almost the full screen with both piece collections", asy
   const king = sq(page, "e1").locator(".piece");
   await expect(pawn).toHaveCSS("background-position", /%/);
   const royal = await king.evaluate(e => getComputedStyle(e).backgroundPosition);
-  await page.getByRole("navigation").getByRole("button", { name: "Apparence" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Réglages" }).click();
   await page.getByRole("button", { name: "Atelier" }).click();
   await page.getByRole("button", { name: "Terminé" }).click();
   const atelier = await king.evaluate(e => getComputedStyle(e).backgroundPosition);
@@ -193,4 +192,104 @@ test("cached Stockfish works without a network connection", async ({ page, conte
   await expect(page.locator(".panel-heading").filter({ hasText: "Historique" }))
     .toContainText("2 coups", { timeout: 20000 });
   await context.setOffline(false);
+});
+
+test("right-click arrows and square marks are private and do not move pieces", async ({ page }) => {
+  await local(page);
+  const a = (await sq(page, "e2").boundingBox())!, b = (await sq(page, "e4").boundingBox())!;
+  await page.mouse.move(a.x+a.width/2, a.y+a.height/2);
+  await page.mouse.down({button:"right"});
+  await page.mouse.move(b.x+b.width/2, b.y+b.height/2, {steps:6});
+  await page.mouse.up({button:"right"});
+  await expect(page.locator('[data-arrow="e2-e4"]')).toHaveCount(1);
+  await sq(page, "d4").click({button:"right"});
+  await expect(page.locator('[data-square-mark="d4"]')).toHaveCount(1);
+  await expect(sq(page, "e2").locator(".piece-slot")).toHaveCount(1);
+  await expect(page.locator(".panel-heading").filter({hasText:"Historique"})).toContainText("0 coups");
+  await page.getByRole("button", {name:"Retourner l’échiquier"}).click();
+  await expect(page.locator('[data-arrow="e2-e4"]')).toHaveCount(1);
+  await page.getByRole("button",{name:"Effacer les annotations"}).click();
+  await expect(page.locator(".board-arrow,.board-mark")).toHaveCount(0);
+});
+
+test("mobile annotation taps remain separate from real chess moves", async ({ browser }) => {
+  const ctx = await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  const page = await ctx.newPage();
+  await local(page);
+  await page.getByRole("button",{name:"Tracer",exact:true}).tap();
+  await page.getByRole("button",{name:"Bleu",exact:true}).tap();
+  await sq(page,"e2").tap(); await sq(page,"e4").tap();
+  await expect(page.locator('[data-arrow="e2-e4"]')).toHaveCount(1);
+  await sq(page,"d4").tap(); await sq(page,"d4").tap();
+  await expect(page.locator('[data-square-mark="d4"]')).toHaveCount(1);
+  await expect(sq(page,"e2").locator(".piece-slot")).toHaveCount(1);
+  await page.getByRole("button",{name:"Tracer",exact:true}).tap();
+  await sq(page,"e2").tap(); await sq(page,"e4").tap();
+  await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
+  await expect(page.locator(".board-arrow,.board-mark")).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  await ctx.close();
+});
+
+test("history navigation never edits the live position", async ({page}) => {
+  await local(page);
+  await sq(page,"e2").click(); await sq(page,"e4").click();
+  await sq(page,"e7").click(); await sq(page,"e5").click();
+  await page.getByRole("button",{name:"Coup précédent"}).click();
+  await expect(sq(page,"e7").locator(".piece-slot")).toHaveCount(1);
+  await expect(page.getByText("Coup 1 / 2",{exact:true})).toBeVisible();
+  await sq(page,"e7").click(); await sq(page,"e6").click();
+  await expect(sq(page,"e7").locator(".piece-slot")).toHaveCount(1);
+  await page.getByRole("button",{name:"Premier coup"}).click();
+  await expect(sq(page,"e2").locator(".piece-slot")).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
+  await page.getByRole("button",{name:"Revenir au direct"}).click();
+  await expect(sq(page,"e5").locator(".piece-slot")).toHaveCount(1);
+  await expect(page.locator(".panel-heading").filter({hasText:"Historique"})).toContainText("2 coups");
+  await page.getByRole("button",{name:"Coup 1 : e4"}).click();
+  await expect(sq(page,"e7").locator(".piece-slot")).toHaveCount(1);
+});
+
+test("bot game survives navigation and reload with level, time and colour", async ({page}) => {
+  await page.goto("./");
+  await page.getByRole("button",{name:/Un joueur/}).click();
+  await page.getByRole("button",{name:"Expert",exact:true}).click();
+  await page.getByRole("button",{name:"5 min",exact:true}).click();
+  await page.getByRole("button",{name:/Commencer la partie/}).click();
+  await sq(page,"e2").click(); await sq(page,"e4").click();
+  await expect(page.locator(".panel-heading").filter({hasText:"Historique"})).toContainText("2 coups",{timeout:20000});
+  await page.getByRole("button",{name:"Retourner l’échiquier"}).click();
+  await page.getByRole("button",{name:"Square Chess — Accueil"}).click();
+  const stored = await page.evaluate(()=>JSON.parse(localStorage.getItem("square-session-v1")!));
+  expect(stored.mode).toBe("bot"); expect(stored.depth).toBe(4); expect(stored.minutes).toBe(5);
+  expect(stored.flip).toBe(true);
+  expect(stored.clock[1]).toBeLessThan(300);
+  await page.reload();
+  await page.getByRole("button",{name:/Reprendre la partie/}).click();
+  await expect(page.getByText("Stockfish 19",{exact:true})).toBeVisible();
+  await expect(page.getByText("5 min · Expert",{exact:true})).toBeVisible();
+  await expect(page.locator(".board .square").first()).toHaveAttribute("data-square","h1");
+  await expect(page.locator(".panel-heading").filter({hasText:"Historique"})).toContainText("2 coups");
+});
+
+test("settings disable board marks, coordinates and last-move highlight; resign requires confirmation", async ({page}) => {
+  await local(page);
+  await page.getByRole("button",{name:"Réglages",exact:true}).click();
+  await page.getByRole("button",{name:"Jeu",exact:true}).click();
+  await page.getByLabel("Flèches et annotations").uncheck();
+  await page.getByLabel("Coordonnées de l’échiquier").uncheck();
+  await page.getByLabel("Surligner le dernier coup").uncheck();
+  await page.getByRole("button",{name:"Terminé"}).click();
+  await expect(page.getByRole("button",{name:"Tracer",exact:true})).toHaveCount(0);
+  await expect(page.locator(".board .rank,.board .file")).toHaveCount(0);
+  await sq(page,"d2").click(); await sq(page,"d4").click();
+  await expect(page.locator(".square.last")).toHaveCount(0);
+  await page.getByRole("button",{name:"Abandonner",exact:true}).click();
+  await expect(page.getByRole("dialog",{name:"Abandonner la partie"})).toBeVisible();
+  await page.getByRole("button",{name:"Continuer",exact:true}).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button",{name:"Abandonner",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Abandonner",exact:true}).click();
+  await expect(page.getByText(/gagnent — abandon/)).toBeVisible();
 });
