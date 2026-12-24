@@ -633,3 +633,8 @@ footer span {
     justify-content: center;
   }
 }
+.online .network-note {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: -5px;
+}

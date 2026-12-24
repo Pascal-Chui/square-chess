@@ -54,3 +54,5 @@ Dans Settings → Pages → Build and deployment, choisir **GitHub Actions**. Le
 
 `src/main.tsx` UI et gestion de partie ; `src/engine.ts` moteur ordinateur ; `src/bot.worker.ts` worker ;
 `public/assets/` pièces et icônes ; `scripts/precache.mjs` cache PWA ; `tests/` tests de règles.
+
+Le mode en ligne est actuellement bêta : la création du salon et le contact du service de signalisation ont été vérifiés en production, mais le transfert de coups entre deux réseaux distincts reste à valider. Une tentative de liaison dans le navigateur de test n'a pas abouti.

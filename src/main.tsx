@@ -228,7 +228,20 @@ function App() {
     }
     conn.current = c;
     setOnlineStatus("Connexion en cours…");
+    const timeout = window.setTimeout(() => {
+      if (conn.current !== c || c.open) return;
+      conn.current = null;
+      c.close();
+      connectedRef.current = false;
+      setConnected(false);
+      setOnlineStatus("Connexion expirée. Réessayez ou changez de réseau.");
+    }, 25000);
     c.on("open", () => {
+      window.clearTimeout(timeout);
+      if (conn.current !== c) {
+        c.close();
+        return;
+      }
       connectedRef.current = true;
       setConnected(true);
       setOnlineStatus("Connecté à votre ami");
@@ -283,12 +296,18 @@ function App() {
       }
     });
     c.on("close", () => {
+      window.clearTimeout(timeout);
+      if (conn.current !== c) return;
       connectedRef.current = false;
       setConnected(false);
       setOnlineStatus("Ami déconnecté");
       if (conn.current === c) conn.current = null;
     });
     c.on("error", () => {
+      window.clearTimeout(timeout);
+      if (conn.current !== c) return;
+      conn.current = null;
+      c.close();
       setOnlineStatus("Connexion interrompue");
       connectedRef.current = false;
       setConnected(false);
@@ -658,6 +677,9 @@ function App() {
               <div className="online">
                 <p>
                   {onlineStatus || "Invitez un ami à jouer sur son appareil."}
+                </p>
+                <p className="network-note">
+                  Mode bêta · connexion directe entre appareils.
                 </p>
                 {role === "host" && room ? (
                   <>
