@@ -1,13 +1,14 @@
 {
   "name": "square-chess",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Jeu d’échecs 2D original et installable",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "dev": "node scripts/prepare-engine.mjs && vite",
     "build": "node scripts/prepare-engine.mjs && tsc --noEmit && vite build && node scripts/precache.mjs",
     "preview": "vite preview --host 0.0.0.0",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "server": "node server/index.mjs"
   },
   "type": "module",
   "dependencies": {

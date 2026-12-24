@@ -1775,3 +1775,8 @@ footer {
   .appearance-screen.settings-game { padding-top: 13px; }
   .settings-tabs { margin: 12px 0 20px; }
 }
+
+.draw-actions { display:grid; gap:8px; }
+.draw-actions .confirm-actions { display:flex; gap:8px; }
+.draw-actions .confirm-actions > button { flex:1; }
+.draw-actions .primary { padding:10px 12px; }

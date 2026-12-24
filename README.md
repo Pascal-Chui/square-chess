@@ -2,7 +2,7 @@
 
 Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivoire, onyx et or.
 
-**Version 0.4.0** · [Jouer](https://pascal-chui.github.io/square-chess/)
+**Version 0.5.0** · [Jouer](https://pascal-chui.github.io/square-chess/)
 
 ## Fonctionnalités
 
@@ -15,7 +15,8 @@ Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivo
 - Historique interactif en lecture seule : premier coup, précédent, suivant, dernier, clic sur la notation, raccourcis ←/→ et Home/End. Le retour au direct rétablit la position réelle sans modifier la partie.
 - Réglages séparés Apparence / Jeu : coordonnées, dernier coup, coups légaux, animation, annotations et promotion automatique en dame (facultative).
 - Chronomètre, historique SAN et copie PGN, retournement de l'échiquier, sélection puis destination au toucher ou au clic, glisser-déposer direct au doigt et à la souris, indicateurs de coups légaux et animation désactivables.
-- Salon en ligne privé via lien / code : WebRTC (PeerJS, service de signalisation public par défaut). L'hôte valide les coups et tient les horloges ; l'invité reçoit l'état. Pas de serveur de parties, classement, compte, persistance en ligne ni reconnexion garantie. Certains réseaux stricts nécessiteront un relais TURN. Ne pas utiliser pour des matchs compétitifs homologués.
+- Multijoueur V0.5 : serveur arbitre indépendant des navigateurs, validation légale et du tour, contrôle de version contre les doublons/conflits, chronomètre basé sur le temps du serveur, reprise automatique après coupure ou fermeture de page, proposition/refus/acceptation de nulle et abandon synchronisé. Les salons ont deux places privées et des secrets aléatoires conservés sur l'appareil ; aucun compte n'est encore nécessaire.
+- **Activation serveur requise** : le dépôt contient le serveur, l'adaptateur PostgreSQL/Supabase et la migration, mais GitHub Pages seul ne les exécute pas. Si aucun serveur n'est configuré, le mode direct WebRTC de la V0.4 reste accessible avec l'indication « Direct · bêta ». Voir [Déploiement du multijoueur](docs/multiplayer.md).
 - PWA : installation sur Android/ordinateur compatible et ajout à l'écran d'accueil iOS. Après une première visite réussie sur HTTPS, modes locaux disponibles hors connexion. Le service worker ne fonctionne pas en ouvrant directement index.html.
 - Les deux sprites PNG 2D originaux ont été générés pour ce projet. La palette reprend la maquette générée avec Pascal. Aucune interface de Chess.com ou de Battle Chess n'a été reproduite.
 
@@ -71,8 +72,9 @@ La version 19.0.2 du paquet npm `stockfish` est épinglée. Le build copie uniqu
 - Stockfish 19 Lite utilise un réseau neuronal réduit à un seul thread pour s'adapter aux hébergements statiques et aux mobiles. Sa force dépend de l'appareil, du niveau et du temps de calcul. Les navigateurs modernes avec WebAssembly sont requis. En cas d'erreur du moteur, le jeu indique l'échec et propose une nouvelle tentative ; aucune IA faible de remplacement n'est utilisée.
 - Le chronomètre n'est pas un arbitre FIDE certifié ; l'expiration du temps est simplifiée, et annuler un coup ne restaure pas le temps écoulé.
 - La version 0.4 sauvegarde une partie hors ligne en cours sur l’appareil (mode, PGN, niveau, cadence, orientation, temps restant et résultat). Les anciennes sauvegardes PGN n’incluaient pas ces réglages et sont importées comme parties locales. Le temps local/ordinateur est suspendu dans les menus.
-- Le chronomètre en ligne appartient à l’hôte : il continue pendant la navigation dans l’application et, une fois la partie commencée, même si l’invité est temporairement déconnecté. La lecture de l’historique ne suspend pas le jeu. Fermer l’onglet de l’hôte ou couper la connexion ne garantit pas la continuité ni la reprise du salon, car il n’y a pas encore de serveur de partie persistant.
-- Le mode en ligne dépend du service PeerJS et de la connectivité WebRTC des deux appareils. Le jeu n'inclut pas de service de rencontre aléatoire ni de matchmaking. Les liens de salon sont des invitations, non des mots de passe.
+- Avec le serveur activé, le chronomètre commence lorsque les deux places sont occupées. Le temps est déduit des horodatages du serveur, même sans navigateurs ouverts ; le résultat d'une expiration est matérialisé au prochain accès. Hors connexion, le navigateur affiche une estimation et interdit les coups jusqu'à la resynchronisation. La reprise automatique dépend du secret local ; effacer le stockage ou changer d'appareil perd l'accès. Les salons sont conservés sept jours depuis leur dernière modification (nettoyage à la création d'un nouveau salon).
+- En mode direct de secours, le chronomètre reste détenu par l'hôte ; fermer son navigateur peut interrompre la partie. Ce mode ne promet pas de reprise persistante.
+- Le mode direct dépend de PeerJS/WebRTC. Le mode serveur utilise des demandes HTTPS périodiques (environ une seconde en jeu, plus espacées en arrière-plan). Pas de matchmaking, de classement, de compte, ni d'anti-triche contre l'assistance externe. Les codes de salon sont des invitations ; les secrets individuels ne figurent jamais dans les liens. Le serveur est destiné à un jeu amical, pas à des compétitions homologuées.
 - Pas de licence open-source attribuée au code original à ce stade ; les dépendances conservent leurs propres licences. La visibilité publique du dépôt n'impose pas de licence au code original.
 
 ## Structure
@@ -82,4 +84,4 @@ La version 19.0.2 du paquet npm `stockfish` est épinglée. Le build copie uniqu
 
 Les fonctions de dessin, historique et réglages s’inspirent de comportements documentés sur Chess.com et Lichess sans reproduire leurs interfaces : https://support.chess.com/en/articles/8568781-how-can-i-draw-arrows-on-the-board-like-streamers-do et https://lichess.org/analysis/help.
 
-Le mode en ligne est actuellement bêta : la création du salon et le contact du service de signalisation ont été vérifiés en production, mais le transfert de coups entre deux réseaux distincts reste à valider. Une tentative de liaison dans le navigateur de test n'a pas abouti.
+Le mode direct reste bêta : la liaison entre deux réseaux distincts n'a pas été validée. Le mode serveur est vérifié avec des tests de protocole et deux contextes navigateur indépendants contre le serveur local. Le déploiement distant de la fonction et de la base doit encore être activé et vérifié.

@@ -13,6 +13,8 @@ import { Board } from "./Board";
 import { Piece } from "./Piece";
 import { inkColors, type InkColor } from "./annotations";
 import { clockRuns, storedSession, type LocalSession } from "./session";
+import { configuredEndpoint, readRoom, writeRoom, clearRoom, newRoom, roomRequest, RoomError, serverCode,
+  type RoomSession, type RoomState, type RoomAction, type RoomMove } from "./online";
 import { defaultLevel, levelAt, engineOptions, positionCommand, parseBestMove } from "./stockfish";
 import { Home, Setup, Appearance, type Mode } from "./Menu";
 import {
@@ -57,18 +59,31 @@ type Wire =
 const base = import.meta.env.BASE_URL;
 function App() {
   const [saved] = useState(storedSession);
+  const [retainedRoom] = useState(readRoom);
+  const [serverSession, setServerSession] = useState<RoomSession | null>(retainedRoom);
+  const [serverEndpoint, setServerEndpoint] = useState<string | null>(null);
+  const [remotePhase, setRemotePhase] = useState<"connecting"|"waiting"|"active"|"finished"|"error">("connecting");
+  const [remoteBusy, setRemoteBusy] = useState(false);
+  const [drawOffer, setDrawOffer] = useState<Color | null>(null);
+  const remoteRef = useRef<RoomSession | null>(retainedRoom);
+  const pendingAction = useRef(retainedRoom?.pending ?? null);
+  const remoteSnapshot = useRef<{ state: RoomState; receivedAt: number } | null>(null);
+  const remoteWriting = useRef(false);
+  const remoteStopped = useRef(false);
+  const remoteSyncNow = useRef<() => void>(()=>{});
+  useEffect(() => { let live = true; configuredEndpoint().then(url => { if (live) setServerEndpoint(url); }); return () => { live = false; }; }, []);
   const [initialGame] = useState(() => {
     const g = new Chess();
-    try { if (saved?.pgn) g.loadPgn(saved.pgn); } catch {}
+    try { if (!retainedRoom && saved?.pgn) g.loadPgn(saved.pgn); } catch {}
     return g;
   });
   const game = useRef(initialGame),
-    [screen, setScreen] = useState<Screen>(roomLink ? "setup" : "home"),
+    [screen, setScreen] = useState<Screen>(roomLink && !retainedRoom ? "setup" : "home"),
     [appearanceReturn, setAppearanceReturn] = useState<Screen>("home"),
     [setupMode, setSetupMode] = useState<Mode>(roomLink ? "online" : "bot"),
     [setupMinutes, setSetupMinutes] = useState(10),
     [setupDepth, setSetupDepth] = useState(defaultLevel),
-    [hasGame, setHasGame] = useState(!!saved),
+    [hasGame, setHasGame] = useState(!!retainedRoom || !!saved),
     [theme, setTheme] = useState<BoardTheme>(() =>
       savedPreference("square-board-theme", boards, "royal"),
     ),
@@ -86,25 +101,26 @@ function App() {
     [clearToken, clearMarks] = useState(0),
     [reviewPly, setReviewPly] = useState<number | null>(null),
     [confirmResign, setConfirmResign] = useState(false),
+    [confirmForget, setConfirmForget] = useState(false),
     [rev, refresh] = useState(0),
-    [mode, setMode] = useState<Mode>(saved?.mode ?? "local"),
-    [flip, setFlip] = useState(saved?.flip ?? false),
-    [minutes, setMinutes] = useState(saved?.minutes ?? 10),
-    [clock, setClock] = useState<Time>(saved?.clock ?? [600, 600]),
-    [started, setStarted] = useState(saved?.started ?? false),
-    [ended, setEnded] = useState(saved?.ended ?? ""),
+    [mode, setMode] = useState<Mode>(retainedRoom ? "online" : saved?.mode ?? "local"),
+    [flip, setFlip] = useState(retainedRoom ? retainedRoom.color === "b" : saved?.flip ?? false),
+    [minutes, setMinutes] = useState(retainedRoom?.minutes ?? saved?.minutes ?? 10),
+    [clock, setClock] = useState<Time>(retainedRoom ? [retainedRoom.minutes*60,retainedRoom.minutes*60] : saved?.clock ?? [600, 600]),
+    [started, setStarted] = useState(retainedRoom ? false : saved?.started ?? false),
+    [ended, setEnded] = useState(retainedRoom ? "" : saved?.ended ?? ""),
     [depth, setDepth] = useState(saved?.depth ?? defaultLevel),
     [thinking, setThinking] = useState(false),
     [botError, setBotError] = useState(false),
     [botAttempt, retryBot] = useState(0),
     [promo, setPromo] = useState<{ from: Square; to: Square } | null>(null),
     [notice, setNotice] = useState(""),
-    [onlineStatus, setOnlineStatus] = useState(""),
-    [room, setRoom] = useState(""),
+    [onlineStatus, setOnlineStatus] = useState(retainedRoom ? "Reconnexion au salon…" : ""),
+    [room, setRoom] = useState(retainedRoom?.code ?? ""),
     [join, setJoin] = useState(
       new URLSearchParams(location.search).get("room") || "",
     ),
-    [role, setRole] = useState<"host" | "guest" | null>(null),
+    [role, setRole] = useState<"host" | "guest" | null>(retainedRoom ? (retainedRoom.color === "w" ? "host" : "guest") : null),
     [connected, setConnected] = useState(false),
     [install, setInstall] = useState<any>(null),
     [installHelp, setInstallHelp] = useState(false);
@@ -154,7 +170,7 @@ function App() {
         navigateMove(e.key === "Home" ? 0 : e.key === "End" ? moves.length : shownPly + (e.key === "ArrowLeft" ? -1 : 1));
       }
       if (e.key === "Escape") {
-        setDrawMode(false); clearMarks(n => n + 1); setPromo(null); setConfirmResign(false);
+        setDrawMode(false); clearMarks(n => n + 1); setPromo(null); setConfirmResign(false); setConfirmForget(false);
       }
     };
     window.addEventListener("keydown", keys);
@@ -177,7 +193,7 @@ function App() {
     !over && !viewing &&
     (mode === "local" ||
       (mode === "bot" && g.turn() === "w" && !thinking) ||
-      (mode === "online" && connected && g.turn() === myColor));
+      (mode === "online" && connected && (!serverSession || (remotePhase === "active" && !remoteBusy)) && g.turn() === myColor));
   function render() {
     refresh((x) => x + 1);
     setPromo(null);
@@ -208,8 +224,107 @@ function App() {
     startedRef.current = v;
     setStarted(v);
   }
+  function acceptRemote(session: RoomSession, data: RoomState) {
+    if (remoteRef.current !== session) return;
+    const old = remoteSnapshot.current?.state;
+    if (old && (data.version < old.version || (data.version === old.version && data.serverTime < old.serverTime))) return;
+    const changed = game.current.fen() !== data.fen || (data.pgn ? game.current.pgn() !== data.pgn : game.current.history().length !== 0);
+    if (changed) {
+      const updated = new Chess();
+      if (data.pgn) updated.loadPgn(data.pgn);
+      if (updated.fen() !== data.fen || updated.turn() !== data.turn) throw new Error("Position invalide");
+      game.current = updated; render();
+    }
+    remoteSnapshot.current = { state:data, receivedAt:performance.now() };
+    timeSet(data.clock);
+    minutesRef.current = data.minutes; setMinutes(data.minutes);
+    start(data.status === "active" || game.current.history().length > 0);
+    end(data.ended);
+    setDrawOffer(data.drawOffer);
+    setRemotePhase(data.status);
+    connectedRef.current = data.status === "active";
+    setConnected(connectedRef.current);
+    setOnlineStatus(data.status === "waiting" ? "En attente d’un ami" :
+      data.status === "finished" ? "Partie terminée" : "Partie synchronisée");
+    if (pendingAction.current) {
+      pendingAction.current = null;
+      if (!writeRoom({...session, pending:null, minutes:data.minutes}))
+        setNotice("Impossible d’enregistrer le salon sur cet appareil.");
+    }
+    if (data.status === "finished") remoteStopped.current = true;
+  }
+  useEffect(() => {
+    if (!serverSession || serverEndpoint === null) return;
+    const session = serverSession;
+    // A saved token may only be sent to the exact configured server.
+    if (session.endpoint !== serverEndpoint) {
+      setRemotePhase("error"); setOnlineStatus("Le serveur de ce salon n’est plus configuré.");
+      return;
+    }
+    let disposed = false, polling = false, delay = 1000, timer = 0;
+    const schedule = (ms: number) => { window.clearTimeout(timer); timer = window.setTimeout(poll,ms); };
+    async function poll() {
+      if (disposed || remoteRef.current !== session || remoteStopped.current || polling) return;
+      if (remoteWriting.current) { schedule(300); return; }
+      polling = true;
+      try {
+        const action = pendingAction.current || "sync";
+        const data = await roomRequest(session,action,{minutes:session.minutes});
+        if (disposed || remoteRef.current !== session) return;
+        acceptRemote(session,data);
+        delay = document.hidden ? 4000 : data.status === "waiting" ? 1500 : 900;
+      } catch (e) {
+        if (disposed || remoteRef.current !== session) return;
+        connectedRef.current = false; setConnected(false);
+        if (e instanceof RoomError && ["missing","access","full","taken","credentials","cadence"].includes(e.code)) {
+          setRemotePhase("error"); setOnlineStatus(e.message); remoteStopped.current = true;
+        } else {
+          setOnlineStatus("Connexion interrompue · reconnexion automatique");
+          delay = Math.min(8000,delay*2);
+        }
+      } finally {
+        polling = false;
+        if (!disposed && !remoteStopped.current && remoteRef.current === session) schedule(delay);
+      }
+    }
+    const wake = () => { if (!document.hidden) { window.clearTimeout(timer); void poll(); } };
+    remoteSyncNow.current = wake;
+    window.addEventListener("online",wake);
+    document.addEventListener("visibilitychange",wake);
+    void poll();
+    return () => { disposed = true; window.clearTimeout(timer); remoteSyncNow.current = ()=>{};
+      window.removeEventListener("online",wake); document.removeEventListener("visibilitychange",wake); };
+  }, [serverSession,serverEndpoint]);
+  useEffect(() => {
+    if (!serverSession) return;
+    const timer = window.setInterval(() => {
+      const snapshot = remoteSnapshot.current;
+      if (!snapshot || snapshot.state.status !== "active" || !snapshot.state.minutes) return;
+      const next = [...snapshot.state.clock] as Time;
+      const i = snapshot.state.turn === "w" ? 0 : 1;
+      next[i] = Math.max(0,next[i]-(performance.now()-snapshot.receivedAt)/1000);
+      timeSet(next);
+    },200);
+    return () => clearInterval(timer);
+  },[serverSession]);
+  async function sendRemote(action: RoomAction, move?: RoomMove) {
+    const session = remoteRef.current, snapshot = remoteSnapshot.current;
+    if (!session || !snapshot || remoteWriting.current) return;
+    remoteWriting.current = true; setRemoteBusy(true);
+    try {
+      const result = await roomRequest(session,action,{version:snapshot.state.version,...move});
+      if (remoteRef.current === session) acceptRemote(session,result);
+    } catch (e) {
+      if (remoteRef.current !== session) return;
+      setNotice(e instanceof RoomError ? e.message : "Connexion interrompue. Synchronisation en cours.");
+    } finally {
+      if (remoteRef.current === session) {
+        remoteWriting.current = false; setRemoteBusy(false); remoteSyncNow.current();
+      }
+    }
+  }
   function publish() {
-    if (roleRef.current === "host" && conn.current?.open) {
+    if (!remoteRef.current && roleRef.current === "host" && conn.current?.open) {
       const msg: Wire = {
         type: "state",
         pgn: game.current.pgn(),
@@ -237,6 +352,9 @@ function App() {
     publish();
   }
   function disconnect() {
+    remoteRef.current = null; remoteSnapshot.current = null; pendingAction.current = null;
+    remoteWriting.current = false; remoteStopped.current = false;
+    clearRoom(); setServerSession(null); setRemoteBusy(false); setDrawOffer(null); setRemotePhase("connecting");
     const oldConnection = conn.current,
       oldPeer = peer.current;
     conn.current = null;
@@ -250,8 +368,22 @@ function App() {
     setRoom("");
     setOnlineStatus("");
   }
+  function leaveRoom() {
+    disconnect();
+    setConfirmForget(false);
+    const local = storedSession();
+    if (local) {
+      const restored = new Chess();
+      if (local.pgn) restored.loadPgn(local.pgn);
+      game.current = restored; modeRef.current = local.mode; setMode(local.mode);
+      minutesRef.current = local.minutes; setMinutes(local.minutes); setDepth(local.depth);
+      setFlip(local.flip); timeSet(local.clock); start(local.started); end(local.ended);
+      setHasGame(true); render();
+    } else setHasGame(false);
+    goHome();
+  }
   function chooseMode(m: Mode) {
-    if (mode === "online" && hasGame && role && !over && (connected || started)) {
+    if (mode === "online" && hasGame && role && !over && ((serverSession && remotePhase !== "error") || connected || started)) {
       setNotice("Terminez ou quittez le salon avant de lancer une nouvelle partie.");
       setScreen("game");
       return;
@@ -308,6 +440,11 @@ function App() {
   }
   function makeMove(from: Square, to: Square, promotion?: PieceSymbol) {
     if (!canPlay) return false;
+    if (mode === "online" && serverSession) {
+      void sendRemote("move",{from,to,promotion});
+      setPromo(null);
+      return true;
+    }
     if (mode === "online" && role === "guest") {
       conn.current?.send({
         type: "move",
@@ -435,7 +572,25 @@ function App() {
       setConnected(false);
     });
   }
+  function openPersistentRoom(asHost: boolean, endpoint: string) {
+    const code = join.trim().toLowerCase();
+    if (!asHost && !serverCode(code)) { setNotice("Code de salon serveur invalide."); return; }
+    disconnect();
+    const session = newRoom(endpoint,asHost,setupMinutes,code);
+    remoteRef.current = session; pendingAction.current = session.pending; setServerSession(session);
+    if (!writeRoom(session)) setNotice("Stockage local indisponible : reprise après fermeture non garantie.");
+    modeRef.current = "online"; setMode("online");
+    roleRef.current = asHost ? "host":"guest"; setRole(roleRef.current);
+    setFlip(!asHost); setRoom(session.code); setOnlineStatus("Connexion au serveur…");
+    minutesRef.current = setupMinutes; setMinutes(setupMinutes);
+    reset(setupMinutes); setHasGame(true); setScreen("game");
+  }
   function openRoom(asHost: boolean) {
+    if (serverEndpoint === null) { setNotice("Vérification du serveur en cours."); return; }
+    if (asHost && serverEndpoint || !asHost && serverCode(join.trim().toLowerCase()) && serverEndpoint) {
+      openPersistentRoom(asHost,serverEndpoint); return;
+    }
+    if (!asHost && serverCode(join.trim().toLowerCase())) { setNotice("Le serveur de ce salon n’est pas encore disponible."); return; }
     const code = asHost
       ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
       : join.trim().toLowerCase();
@@ -502,7 +657,7 @@ function App() {
     const t = setTimeout(() => setNotice(""), 3000);
     return () => clearTimeout(t);
   }, [notice]);
-  const runningClock = clockRuns({mode, screen, role, started, over, minutes, botError});
+  const runningClock = !serverSession && clockRuns({mode, screen, role, started, over, minutes, botError});
   useEffect(() => {
     if (!runningClock) return;
     let previous = performance.now();
@@ -603,6 +758,7 @@ function App() {
   function resign() {
     setConfirmResign(false);
     if (over) return;
+    if (mode === "online" && serverSession) { void sendRemote("resign"); return; }
     if (mode === "online" && role === "guest") {
       conn.current?.send({ type: "resign" } satisfies Wire);
       return;
@@ -622,7 +778,7 @@ function App() {
       : position.draw
         ? "Partie nulle"
         : mode === "online" && !connected
-          ? "En attente de connexion"
+          ? serverSession ? (remotePhase === "waiting" ? "En attente de l’adversaire" : remotePhase === "error" ? "Salon inaccessible" : "Reconnexion…") : "En attente de connexion"
           : botError
             ? "Stockfish indisponible — réessayez"
           : thinking
@@ -747,6 +903,7 @@ function App() {
           onHost={() => openRoom(true)}
           onJoin={() => openRoom(false)}
           theme={theme}
+          serverStatus={serverEndpoint === null ? "checking" : serverEndpoint ? "ready" : "direct"}
         />
       )}
       {screen === "appearance" && (
@@ -864,17 +1021,26 @@ function App() {
           <aside className="game-sidebar">
             {mode === "online" && (
               <section className="panel online-card">
-                <div className="panel-heading"><h2>Salon privé</h2><span className="beta-tag">Bêta</span></div>
+                <div className="panel-heading"><h2>Salon privé</h2><span className="beta-tag">{serverSession ? "Serveur" : "Direct · bêta"}</span></div>
                 <div className="online">
                   <p>{onlineStatus || "Invitez un ami."}</p>
-                  {started && !over && minutes > 0 && <p className="network-note">Le temps continue si vous ouvrez un autre écran.</p>}
-                  {role === "host" && room && !connected && !over && <>
+                  {started && !over && minutes > 0 && <p className="network-note">{serverSession ? "Le temps continue même si vous fermez l’application." : "Le temps continue dans les menus."}</p>}
+                  {role === "host" && room && !over && (serverSession ? remotePhase === "waiting" : !connected) && <>
                     <div className="room-code">{room}</div>
                     <button className="primary" onClick={() => copy(invite())}>Copier le lien d’invitation</button>
                   </>}
-                  {role && (!started || over || !connected) && <button className="subtle" onClick={() => {
-                    disconnect(); setHasGame(false); goHome();
-                  }}>Quitter le salon</button>}
+                  {serverSession && remotePhase === "active" && !over && <div className="draw-actions">
+                    {drawOffer === myColor ? <span className="network-note">Proposition de nulle envoyée.</span>
+                    : drawOffer ? <><span>Votre ami propose la nulle.</span><div className="confirm-actions">
+                      <button disabled={!connected || remoteBusy} onClick={() => void sendRemote("decline-draw")}>Refuser</button>
+                      <button disabled={!connected || remoteBusy} className="primary" onClick={() => void sendRemote("accept-draw")}>Accepter</button></div></>
+                    : <button disabled={!connected || remoteBusy} className="subtle" onClick={() => void sendRemote("offer-draw")}>Proposer la nulle</button>}
+                  </div>}
+                  {serverSession && remotePhase === "waiting" && role === "host" && <button disabled={remoteBusy} className="subtle" onClick={() => void sendRemote("cancel")}>Fermer le salon</button>}
+                  {role && (serverSession ? over || remotePhase === "error" : !started || over || !connected) && <button className="subtle" onClick={leaveRoom}>Quitter le salon</button>}
+                  {serverSession && !over && remotePhase !== "error" && onlineStatus.startsWith("Connexion interrompue") && (
+                    <button className="subtle" onClick={() => setConfirmForget(true)}>Oublier le salon sur cet appareil</button>
+                  )}
                 </div>
               </section>
             )}
@@ -916,7 +1082,7 @@ function App() {
                   PGN
                 </button>
                 <button
-                  disabled={over || (mode === "online" && !connected)}
+                  disabled={over || (mode === "online" && (!connected || remoteBusy))}
                   onClick={() => setConfirmResign(true)}
                 >
                   Abandonner
@@ -932,6 +1098,7 @@ function App() {
         Square Chess <span>•</span> Échecs classiques
       </footer>}
       {confirmResign && <div className="modal" onClick={() => setConfirmResign(false)}><div role="dialog" aria-modal="true" aria-label="Abandonner la partie" onClick={e => e.stopPropagation()}><h2>Abandonner la partie ?</h2><p>Ce choix met fin à la partie.</p><div className="confirm-actions"><button onClick={() => setConfirmResign(false)}>Continuer</button><button className="danger" onClick={resign}>Abandonner</button></div></div></div>}
+      {confirmForget && <div className="modal" onClick={() => setConfirmForget(false)}><div role="dialog" aria-modal="true" aria-label="Oublier le salon" onClick={e=>e.stopPropagation()}><h2>Oublier le salon ?</h2><p>Vous perdrez l’accès à cette place sur cet appareil. Une partie déjà commencée continuera sur le serveur.</p><div className="confirm-actions"><button onClick={()=>setConfirmForget(false)}>Annuler</button><button className="danger" onClick={leaveRoom}>Oublier</button></div></div></div>}
       {notice && (
         <div className="toast" role="status">
           {notice}

@@ -18,10 +18,11 @@ export default defineConfig({
         }
       : undefined,
   },
-  webServer: {
-    command: "npm run build && vite preview --host 127.0.0.1 --port 4173",
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: true,
-    timeout: 60000,
-  },
+  webServer: [
+    {command:"npm run server",url:"http://127.0.0.1:8787/health",
+      env:{SQUARE_ROOM_FILE:":memory:",PORT:"8787"},reuseExistingServer:false,timeout:30000},
+    {command:"npm run build && vite preview --host 127.0.0.1 --port 4173",
+      env:{VITE_MULTIPLAYER_URL:"http://127.0.0.1:8787/api"},
+      url:"http://127.0.0.1:4173",reuseExistingServer:false,timeout:60000},
+  ],
 });

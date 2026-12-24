@@ -200,6 +200,7 @@ export function Setup({
   onHost,
   onJoin,
   theme,
+  serverStatus,
 }: {
   mode: Mode;
   minutes: number;
@@ -213,6 +214,7 @@ export function Setup({
   onHost: () => void;
   onJoin: () => void;
   theme: BoardTheme;
+  serverStatus: "checking" | "ready" | "direct";
 }) {
   return (
     <main className="setup-screen">
@@ -290,7 +292,7 @@ export function Setup({
                   </button>
                 ))}
               </div>
-              <button className="primary start-button" onClick={onHost}>
+              <button className="primary start-button" onClick={onHost} disabled={serverStatus === "checking"}>
                 Créer un salon privé
               </button>
             </div>
@@ -309,10 +311,10 @@ export function Setup({
                   value={join}
                   onChange={(e) => setJoin(e.target.value)}
                 />
-                <button disabled={!join.trim()}>Rejoindre</button>
+                <button disabled={!join.trim() || serverStatus === "checking"}>Rejoindre</button>
               </form>
               <p className="network-note">
-                Bêta · la connexion dépend du réseau de chaque joueur.
+                {serverStatus === "checking" ? "Vérification du service…" : serverStatus === "ready" ? "Salon persistant · reprise automatique sur cet appareil." : "Connexion directe (bêta) · le serveur permanent n’est pas encore activé."}
               </p>
             </div>
           </>
