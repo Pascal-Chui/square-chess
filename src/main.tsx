@@ -11,6 +11,7 @@ import Peer, { type DataConnection } from "peerjs";
 import "./style.css";
 import { Board } from "./Board";
 import { Piece } from "./Piece";
+import { defaultLevel, levelAt, engineOptions, positionCommand, parseBestMove } from "./stockfish";
 import { Home, Setup, Appearance, type Mode } from "./Menu";
 import {
   boards,
@@ -67,7 +68,7 @@ function App() {
     [appearanceReturn, setAppearanceReturn] = useState<Screen>("home"),
     [setupMode, setSetupMode] = useState<Mode>(roomLink ? "online" : "bot"),
     [setupMinutes, setSetupMinutes] = useState(10),
-    [setupDepth, setSetupDepth] = useState(2),
+    [setupDepth, setSetupDepth] = useState(defaultLevel),
     [hasGame, setHasGame] = useState(initialGame.history().length > 0),
     [theme, setTheme] = useState<BoardTheme>(() =>
       savedPreference("square-board-theme", boards, "royal"),
@@ -84,8 +85,10 @@ function App() {
     [clock, setClock] = useState<Time>([600, 600]),
     [started, setStarted] = useState(false),
     [ended, setEnded] = useState(""),
-    [depth, setDepth] = useState(2),
+    [depth, setDepth] = useState(defaultLevel),
     [thinking, setThinking] = useState(false),
+    [botError, setBotError] = useState(false),
+    [botAttempt, retryBot] = useState(0),
     [promo, setPromo] = useState<{ from: Square; to: Square } | null>(null),
     [notice, setNotice] = useState(""),
     [onlineStatus, setOnlineStatus] = useState(""),
@@ -167,6 +170,7 @@ function App() {
     botWorker.current?.terminate();
     botWorker.current = null;
     setThinking(false);
+    setBotError(false);
     game.current = new Chess();
     timeSet([next * 60, next * 60]);
     start(false);
@@ -433,6 +437,7 @@ function App() {
       over ||
       (screen !== "game" && mode !== "online") ||
       !minutes ||
+      (mode === "bot" && botError) ||
       (mode === "online" && (!connected || role === "guest"))
     )
       return;
@@ -452,40 +457,78 @@ function App() {
       } else if (modeRef.current === "online") publish();
     }, 250);
     return () => clearInterval(id);
-  }, [started, over, minutes, mode, role, connected, rev, screen]);
+  }, [started, over, minutes, mode, role, connected, rev, screen, botError]);
   useEffect(() => {
     if (screen !== "game" || mode !== "bot" || over || g.turn() !== "b") {
       setThinking(false);
+      setBotError(false);
       return;
     }
     setThinking(true);
-    const worker = new Worker(new URL("./bot.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    setBotError(false);
+    // An independent classic worker communicates with the unmodified GPL engine via UCI.
+    // Terminate on undo, menu navigation, timeout or new game to discard stale results.
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL(base + "engine/stockfish-19-lite-single.js", document.baseURI));
+    } catch {
+      setThinking(false);
+      setBotError(true);
+      return;
+    }
     botWorker.current = worker;
-    worker.onmessage = (e) => {
-      if (botWorker.current !== worker) return;
-      setThinking(false);
-      if (e.data && modeRef.current === "bot" && !endedRef.current)
-        apply(e.data.from, e.data.to, e.data.promotion);
-      worker.terminate();
-      botWorker.current = null;
-    };
-    worker.onerror = () => {
-      setThinking(false);
-      setNotice("Moteur indisponible. Relancez la partie.");
-      worker.terminate();
-    };
-    worker.postMessage({ fen: g.fen(), depth });
-    return () => {
+    const { options, go } = engineOptions(depth, minutes ? clockRef.current[1] * 1000 : undefined);
+    const cmd = positionCommand(g.fen(), moves);
+    let ready = false;
+    let timer = 0;
+    const cleanup = () => {
+      window.clearTimeout(timer);
       worker.terminate();
       if (botWorker.current === worker) botWorker.current = null;
     };
-  }, [rev, mode, depth, over, screen]);
+    const fail = () => {
+      if (botWorker.current !== worker) return;
+      cleanup();
+      setThinking(false);
+      setBotError(true);
+      setNotice("Stockfish indisponible. Réessayez.");
+    };
+    timer = window.setTimeout(fail, 22000);
+    worker.onmessage = (event) => {
+      if (botWorker.current !== worker || endedRef.current) return;
+      for (const raw of String(event.data).split("\n")) {
+        const line = raw.trim();
+        if (line === "uciok") {
+          options.forEach(option => worker.postMessage(option));
+          worker.postMessage("ucinewgame");
+          worker.postMessage("isready");
+        } else if (line === "readyok" && !ready) {
+          ready = true;
+          worker.postMessage(cmd);
+          worker.postMessage(go);
+        } else if (line.startsWith("bestmove ")) {
+          const move = parseBestMove(line);
+          if (!move || !apply(move.from, move.to, move.promotion)) {
+            fail();
+          } else {
+            cleanup();
+            setThinking(false);
+          }
+          return;
+        }
+      }
+    };
+    worker.onerror = fail;
+    worker.onmessageerror = fail;
+    worker.postMessage("uci");
+    return cleanup;
+  }, [rev, mode, depth, over, screen, botAttempt]);
   function undo() {
     if (mode === "online" || !moves.length) return;
     botWorker.current?.terminate();
+    botWorker.current = null;
     setThinking(false);
+    setBotError(false);
     game.current.undo();
     if (mode === "bot" && game.current.turn() === "b") game.current.undo();
     end("");
@@ -513,8 +556,10 @@ function App() {
         ? "Partie nulle"
         : mode === "online" && !connected
           ? "En attente de connexion"
+          : botError
+            ? "Stockfish indisponible — réessayez"
           : thinking
-            ? "L’ordinateur réfléchit…"
+            ? "Stockfish réfléchit…"
             : (g.turn() === "w" ? "Aux Blancs" : "Aux Noirs") +
               " de jouer" +
               (position.check ? " — Échec !" : ""));
@@ -540,7 +585,7 @@ function App() {
         <div className="player-info">
           <strong>
             {mode === "bot" && !white
-              ? "Ordinateur"
+              ? "Stockfish 19"
               : mode === "online"
                 ? color === myColor
                   ? "Vous"
@@ -567,7 +612,7 @@ function App() {
   }
   return (
     <div
-      className="shell"
+      className={"shell" + (screen === "game" ? " playing" : "")}
       style={
         {
           ...spriteStyle(pieceSet),
@@ -817,13 +862,12 @@ function App() {
                     <div className="game-detail">
                       <span>Niveau</span>
                       <strong>
-                        {
-                          ["Découverte", "Facile", "Intermédiaire", "Avancé"][
-                            depth
-                          ]
-                        }
+                        {levelAt(depth).label}
                       </strong>
                     </div>
+                  )}
+                  {mode === "bot" && botError && !over && (
+                    <button className="primary" onClick={() => retryBot(n => n + 1)}>Réessayer Stockfish</button>
                   )}
                   <button className="primary" onClick={() => chooseMode(mode)}>
                     Nouvelle partie

@@ -145,3 +145,52 @@ test("invitation URL opens the multiplayer setup", async ({ page }) => {
     page.getByRole("textbox", { name: "Code du salon" }),
   ).toHaveValue("abcdef123456");
 });
+
+test("Stockfish maximum strength responds in the actual browser", async ({ page }) => {
+  await page.goto("./");
+  await page.getByRole("button", { name: /Un joueur/ }).click();
+  await page.getByRole("button", { name: "Puissance max", exact: true }).click();
+  await page.getByRole("button", { name: /Libre/ }).click();
+  await page.getByRole("button", { name: /Commencer la partie/ }).click();
+  await expect(page.getByText("Stockfish 19", { exact: true })).toBeVisible();
+  expect((await page.locator(".board").boundingBox())!.width).toBeGreaterThan(690);
+  await sq(page, "e2").click();
+  await sq(page, "e4").click();
+  await expect(page.locator(".panel-heading").filter({ hasText: "Historique" }))
+    .toContainText("2 coups", { timeout: 20000 });
+  await expect(page.getByText(/Stockfish indisponible/)).toHaveCount(0);
+});
+
+test("touch layout uses almost the full screen with both piece collections", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await local(page);
+  const board = await page.locator(".board").boundingBox();
+  expect(board!.width).toBeGreaterThanOrEqual(378);
+  const pawn = sq(page, "e2").locator(".piece");
+  const king = sq(page, "e1").locator(".piece");
+  await expect(pawn).toHaveCSS("background-position", /%/);
+  const royal = await king.evaluate(e => getComputedStyle(e).backgroundPosition);
+  await page.getByRole("navigation").getByRole("button", { name: "Apparence" }).click();
+  await page.getByRole("button", { name: "Atelier" }).click();
+  await page.getByRole("button", { name: "Terminé" }).click();
+  const atelier = await king.evaluate(e => getComputedStyle(e).backgroundPosition);
+  expect(royal).not.toEqual(atelier);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await context.close();
+});
+
+test("cached Stockfish works without a network connection", async ({ page, context }) => {
+  await page.goto("./");
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), { timeout: 15000 });
+  await context.setOffline(true);
+  await page.getByRole("button", { name: /Un joueur/ }).click();
+  await page.getByRole("button", { name: "Avancé", exact: true }).click();
+  await page.getByRole("button", { name: /Libre/ }).click();
+  await page.getByRole("button", { name: /Commencer la partie/ }).click();
+  await sq(page, "d2").click();
+  await sq(page, "d4").click();
+  await expect(page.locator(".panel-heading").filter({ hasText: "Historique" }))
+    .toContainText("2 coups", { timeout: 20000 });
+  await context.setOffline(false);
+});

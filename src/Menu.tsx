@@ -1,3 +1,4 @@
+import { levels } from "./stockfish";
 import type { CSSProperties } from "react";
 import { Piece } from "./Piece";
 import {
@@ -235,20 +236,24 @@ export function Setup({
         {mode === "bot" && (
           <div className="setup-field">
             <h2>Niveau de l’ordinateur</h2>
-            <div className="choice-grid">
-              {["Découverte", "Facile", "Intermédiaire", "Avancé"].map(
-                (n, i) => (
-                  <button
-                    key={n}
-                    className={depth === i ? "chosen" : ""}
-                    aria-pressed={depth === i}
-                    onClick={() => setDepth(i)}
-                  >
-                    {n}
-                  </button>
-                ),
-              )}
+            <div className="choice-grid engine-levels">
+              {levels.map((n, i) => (
+                <button
+                  key={n.label}
+                  className={depth === i ? "chosen" : ""}
+                  aria-label={n.label}
+                  aria-pressed={depth === i}
+                  onClick={() => setDepth(i)}
+                >
+                  <strong>{n.label}</strong>
+                  <span>{n.detail}</span>
+                </button>
+              ))}
             </div>
+            <p className="engine-note">
+              Stockfish 19 Lite · Elo indicatifs, force réelle variable selon l’appareil.
+              {" "}<a href={import.meta.env.BASE_URL + "engine/SOURCE.txt"} target="_blank" rel="noreferrer">Licence et sources</a>
+            </p>
           </div>
         )}
         {mode !== "online" ? (

@@ -1,3 +1,4 @@
+import { centeredSprite, spriteBounds, spriteTypes } from "./spriteGeometry";
 export const boards = [
   {
     id: "royal",
@@ -39,9 +40,16 @@ export const getBoard = (id: BoardTheme) =>
 export const getSet = (id: PieceSet) =>
   sets.find((p) => p.id === id) ?? sets[0];
 export function spriteStyle(id: PieceSet) {
-  return {
+  const style: Record<string, string> = {
     "--pieces-image": `url("${new URL(import.meta.env.BASE_URL + "assets/" + getSet(id).asset, document.baseURI).href}")`,
   };
+  spriteBounds[id].forEach((bounds, index) => {
+    const key = `--sprite-${index < 6 ? "w" : "b"}-${spriteTypes[index % 6]}`;
+    const { x, y } = centeredSprite(bounds);
+    style[key + "-x"] = `${x}%`;
+    style[key + "-y"] = `${y}%`;
+  });
+  return style;
 }
 export function savedPreference<T extends string>(
   key: string,

@@ -1458,3 +1458,118 @@ footer {
       ) minmax(260px, 330px);
   }
 }
+
+/* V0.3: larger board, compact game chrome, edge-to-edge on phones. */
+.shell.playing {
+  max-width: 1360px;
+}
+.playing header {
+  height: 62px;
+}
+.game-screen {
+  grid-template-columns: minmax(0, min(810px, calc(100dvh - 192px))) minmax(260px, 320px);
+  gap: 24px;
+  padding: 12px 0 14px;
+}
+.game-screen .player {
+  height: 43px;
+  margin: 4px 0;
+}
+.game-screen .avatar {
+  width: 38px;
+  height: 38px;
+}
+.game-screen .avatar .piece {
+  width: 36px;
+  height: 36px;
+}
+.game-screen .topline {
+  margin-bottom: 3px;
+}
+.game-screen .clock {
+  padding: 6px 12px;
+  font-size: 23px;
+}
+.game-screen .board-frame {
+  padding: 1px;
+  border-width: 1px;
+}
+.game-screen aside {
+  padding-top: 49px;
+}
+.game-screen .status {
+  margin-top: 6px;
+}
+@media (max-width: 900px) {
+  .game-screen {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .game-screen .game-area,
+  .game-screen aside {
+    width: 100%;
+    max-width: 730px;
+    margin: 0 auto;
+    padding-top: 0;
+  }
+}
+@media (max-width: 700px) {
+  .playing header {
+    height: auto;
+    min-height: 56px;
+  }
+  .game-screen .game-area,
+  .game-screen aside {
+    max-width: 680px;
+  }
+  .game-screen .board-frame {
+    margin-inline: -10px;
+  }
+  .game-screen .player {
+    height: 40px;
+    margin: 4px 0;
+  }
+  .game-screen .avatar {
+    width: 34px;
+    height: 34px;
+  }
+  .game-screen .avatar .piece {
+    width: 32px;
+    height: 32px;
+  }
+  .game-screen .clock {
+    font-size: 19px;
+    padding: 6px 10px;
+  }
+}
+@media (min-width: 901px) and (max-height: 520px) {
+  .game-screen {
+    grid-template-columns: minmax(310px, calc(100dvh - 120px)) minmax(260px, 320px);
+  }
+}
+
+.engine-levels button {
+  display: grid;
+  gap: 4px;
+  min-height: 57px;
+  padding: 8px 5px;
+}
+.engine-levels button span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.engine-levels .chosen span {
+  color: #e9d4a8;
+}
+.engine-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.engine-note a {
+  color: var(--gold);
+  text-underline-offset: 2px;
+}
