@@ -1,15 +1,37 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
-import {
-  Chess,
-  type Square,
-  type Move,
-  type Color,
-  type PieceSymbol,
-} from "chess.js";
+import { Chess, type Square, type Color, type PieceSymbol } from "chess.js";
 import Peer, { type DataConnection } from "peerjs";
 import "./style.css";
-type Mode = "local" | "bot" | "online";
+import { Board } from "./Board";
+import { Piece } from "./Piece";
+import { Home, Setup, Appearance, type Mode } from "./Menu";
+import {
+  boards,
+  sets,
+  getBoard,
+  spriteStyle,
+  savedPreference,
+  type BoardTheme,
+  type PieceSet,
+} from "./themes";
+type Screen = "home" | "setup" | "game" | "appearance";
+const roomLink = new URLSearchParams(location.search).get("room") || "";
+function setting(key: string, fallback = true) {
+  try {
+    return localStorage.getItem(key) === null
+      ? fallback
+      : localStorage.getItem(key) === "true";
+  } catch {
+    return fallback;
+  }
+}
 type Time = [number, number];
 type Wire =
   | { type: "hello" }
@@ -29,16 +51,7 @@ type Wire =
       base: string;
     }
   | { type: "resign" };
-const names: Record<PieceSymbol, string> = {
-  k: "Roi",
-  q: "Dame",
-  b: "Fou",
-  n: "Cavalier",
-  r: "Tour",
-  p: "Pion",
-};
 const base = import.meta.env.BASE_URL;
-const file = "abcdefgh";
 const initial = () => {
   const g = new Chess();
   try {
@@ -47,27 +60,25 @@ const initial = () => {
   } catch {}
   return g;
 };
-function Piece({ color, type }: { color: Color; type: PieceSymbol }) {
-  return (
-    <span
-      className={"piece " + color}
-      role="img"
-      aria-label={names[type] + " " + (color === "w" ? "blanc" : "noir")}
-      style={
-        {
-          "--symbol": `"${({ k: "♚", q: "♛", b: "♝", n: "♞", r: "♜", p: "♟" } as const)[type]}"`,
-          "--sprite-x": `${["k", "q", "b", "n", "r", "p"].indexOf(type) * 20}%`,
-          "--sprite-y": color === "w" ? "0%" : "100%",
-        } as React.CSSProperties
-      }
-    />
-  );
-}
 function App() {
-  const game = useRef(initial()),
+  const [initialGame] = useState(initial);
+  const game = useRef(initialGame),
+    [screen, setScreen] = useState<Screen>(roomLink ? "setup" : "home"),
+    [appearanceReturn, setAppearanceReturn] = useState<Screen>("home"),
+    [setupMode, setSetupMode] = useState<Mode>(roomLink ? "online" : "bot"),
+    [setupMinutes, setSetupMinutes] = useState(10),
+    [setupDepth, setSetupDepth] = useState(2),
+    [hasGame, setHasGame] = useState(initialGame.history().length > 0),
+    [theme, setTheme] = useState<BoardTheme>(() =>
+      savedPreference("square-board-theme", boards, "royal"),
+    ),
+    [pieceSet, setPieceSet] = useState<PieceSet>(() =>
+      savedPreference("square-piece-set", sets, "royal"),
+    ),
+    [showHints, setShowHints] = useState(() => setting("square-hints")),
+    [animate, setAnimate] = useState(() => setting("square-animate")),
     [rev, refresh] = useState(0),
     [mode, setMode] = useState<Mode>("local"),
-    [selected, setSelected] = useState<Square | null>(null),
     [flip, setFlip] = useState(false),
     [minutes, setMinutes] = useState(10),
     [clock, setClock] = useState<Time>([600, 600]),
@@ -95,23 +106,32 @@ function App() {
     endedRef = useRef(ended),
     connectedRef = useRef(connected),
     startedRef = useRef(started),
-    botWorker = useRef<Worker | null>(null),
-    drag = useRef<Square | null>(null);
+    botWorker = useRef<Worker | null>(null);
   const g = game.current;
-  const moves = g.history({ verbose: true });
+  // Chess history and the legal position are recomputed only when a move changes them.
+  const position = useMemo(
+    () => ({
+      fen: game.current.fen(),
+      moves: game.current.history({ verbose: true }),
+      gameOver: game.current.isGameOver(),
+      checkmate: game.current.isCheckmate(),
+      draw: game.current.isDraw(),
+      check: game.current.isCheck(),
+    }),
+    [rev],
+  );
+  const { moves, fen } = position;
   const last = moves.at(-1);
-  const over = g.isGameOver() || !!ended;
+  const over = position.gameOver || !!ended;
   const myColor = mode === "online" ? (role === "guest" ? "b" : "w") : "w";
   const canPlay =
+    screen === "game" &&
     !over &&
     (mode === "local" ||
       (mode === "bot" && g.turn() === "w" && !thinking) ||
       (mode === "online" && connected && g.turn() === myColor));
-  const legal =
-    selected && canPlay ? g.moves({ square: selected, verbose: true }) : [];
   function render() {
     refresh((x) => x + 1);
-    setSelected(null);
     setPromo(null);
     try {
       if (modeRef.current !== "online")
@@ -155,10 +175,12 @@ function App() {
     publish();
   }
   function disconnect() {
-    conn.current?.close();
-    peer.current?.destroy();
+    const oldConnection = conn.current,
+      oldPeer = peer.current;
     conn.current = null;
     peer.current = null;
+    oldConnection?.close();
+    oldPeer?.destroy();
     connectedRef.current = false;
     setConnected(false);
     roleRef.current = null;
@@ -166,15 +188,39 @@ function App() {
     setRoom("");
     setOnlineStatus("");
   }
-  function changeMode(m: Mode) {
-    if (m === mode) return;
-    disconnect();
-    modeRef.current = m;
-    setMode(m);
-    setFlip(false);
-    reset();
-    setNotice("");
+  function chooseMode(m: Mode) {
+    setSetupMode(m);
+    setScreen("setup");
   }
+  function beginGame() {
+    disconnect();
+    modeRef.current = setupMode;
+    setMode(setupMode);
+    minutesRef.current = setupMinutes;
+    setMinutes(setupMinutes);
+    setDepth(setupDepth);
+    setFlip(false);
+    reset(setupMinutes);
+    setHasGame(true);
+    setScreen("game");
+  }
+  function openAppearance() {
+    if (screen === "appearance") return;
+    setAppearanceReturn(screen);
+    setScreen("appearance");
+  }
+  function goHome() {
+    setScreen("home");
+    setPromo(null);
+  }
+  useEffect(() => {
+    try {
+      localStorage.setItem("square-board-theme", theme);
+      localStorage.setItem("square-piece-set", pieceSet);
+      localStorage.setItem("square-hints", String(showHints));
+      localStorage.setItem("square-animate", String(animate));
+    } catch {}
+  }, [theme, pieceSet, showHints, animate]);
   function apply(from: Square, to: Square, promotion?: PieceSymbol) {
     try {
       const move = game.current.move({ from, to, promotion });
@@ -188,7 +234,7 @@ function App() {
     }
   }
   function makeMove(from: Square, to: Square, promotion?: PieceSymbol) {
-    if (!canPlay) return;
+    if (!canPlay) return false;
     if (mode === "online" && role === "guest") {
       conn.current?.send({
         type: "move",
@@ -197,11 +243,10 @@ function App() {
         promotion,
         base: g.fen(),
       } satisfies Wire);
-      setSelected(null);
       setPromo(null);
-      return;
+      return true;
     }
-    apply(from, to, promotion);
+    return apply(from, to, promotion);
   }
   function tryMove(from: Square, to: Square) {
     const candidates = g
@@ -212,15 +257,15 @@ function App() {
       setPromo({ from, to });
       return true;
     }
-    makeMove(from, to);
-    return true;
+    return makeMove(from, to);
   }
-  function squareClick(s: Square) {
-    if (!canPlay) return;
-    if (selected && tryMove(selected, s)) return;
-    const p = g.get(s);
-    setSelected(p?.color === g.turn() ? (selected === s ? null : s) : null);
-  }
+  // Keep the board memoized while clocks and menus update.
+  const boardAction = useRef(tryMove);
+  boardAction.current = tryMove;
+  const onBoardMove = useCallback(
+    (from: Square, to: Square) => boardAction.current(from, to),
+    [],
+  );
   function setup(c: DataConnection) {
     if (conn.current && conn.current !== c) {
       c.close();
@@ -249,6 +294,7 @@ function App() {
       else c.send({ type: "hello" } satisfies Wire);
     });
     c.on("data", (raw) => {
+      if (conn.current !== c) return;
       if (!raw || typeof raw !== "object" || !("type" in raw)) return;
       const d = raw as Wire;
       const host = roleRef.current === "host";
@@ -272,22 +318,24 @@ function App() {
         publish();
       } else if (!host && d.type === "state") {
         try {
-          const ng = new Chess();
-          if (d.pgn) ng.loadPgn(d.pgn);
           if (
-            ng.fen() !== d.fen ||
             !Array.isArray(d.clock) ||
             d.clock.length !== 2 ||
-            !d.clock.every((t) => Number.isFinite(t) && t >= 0)
+            !d.clock.every((t) => Number.isFinite(t) && t >= 0) ||
+            ![0, 3, 5, 10, 15, 30].includes(d.minutes)
           )
             return;
-          const changed =
-            game.current.fen() !== ng.fen() || game.current.pgn() !== ng.pgn();
-          if (changed) game.current = ng;
+          const changed = game.current.fen() !== d.fen;
+          if (changed) {
+            const ng = new Chess();
+            if (d.pgn) ng.loadPgn(d.pgn);
+            if (ng.fen() !== d.fen) return;
+            game.current = ng;
+            start(ng.history().length > 0);
+          }
           timeSet(d.clock);
           minutesRef.current = d.minutes;
           setMinutes(d.minutes);
-          start(ng.history().length > 0);
           end(d.ended || "");
           if (changed) render();
         } catch {
@@ -314,14 +362,14 @@ function App() {
     });
   }
   function openRoom(asHost: boolean) {
-    disconnect();
     const code = asHost
       ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
       : join.trim().toLowerCase();
     if (!/^[a-z0-9-]{6,40}$/.test(code)) {
-      setOnlineStatus("Code de salon invalide");
+      setNotice("Code de salon invalide");
       return;
     }
+    disconnect();
     modeRef.current = "online";
     setMode("online");
     roleRef.current = asHost ? "host" : "guest";
@@ -329,15 +377,25 @@ function App() {
     setFlip(!asHost);
     setRoom(code);
     setOnlineStatus("Connexion au service…");
-    reset();
+    minutesRef.current = setupMinutes;
+    setMinutes(setupMinutes);
+    reset(setupMinutes);
+    setHasGame(true);
+    setScreen("game");
     const p = asHost ? new Peer("square-chess-" + code) : new Peer();
     peer.current = p;
     p.on("open", () => {
+      if (peer.current !== p) return;
       if (asHost) setOnlineStatus("En attente d’un ami");
       else setup(p.connect("square-chess-" + code, { reliable: true }));
     });
-    if (asHost) p.on("connection", setup);
+    if (asHost)
+      p.on("connection", (c) => {
+        if (peer.current === p) setup(c);
+        else c.close();
+      });
     p.on("error", (e) => {
+      if (peer.current !== p) return;
       setOnlineStatus("Connexion impossible : " + e.type);
       connectedRef.current = false;
       setConnected(false);
@@ -370,13 +428,10 @@ function App() {
     return () => clearTimeout(t);
   }, [notice]);
   useEffect(() => {
-    if (join && new URLSearchParams(location.search).has("room"))
-      changeMode("online");
-  }, []);
-  useEffect(() => {
     if (
       !started ||
       over ||
+      (screen !== "game" && mode !== "online") ||
       !minutes ||
       (mode === "online" && (!connected || role === "guest"))
     )
@@ -384,7 +439,7 @@ function App() {
     let previous = performance.now();
     const id = setInterval(() => {
       const now = performance.now();
-      if (game.current.isGameOver() || endedRef.current) return;
+      if (endedRef.current) return;
       const delta = (now - previous) / 1000;
       previous = now;
       const i = game.current.turn() === "w" ? 0 : 1;
@@ -397,9 +452,12 @@ function App() {
       } else if (modeRef.current === "online") publish();
     }, 250);
     return () => clearInterval(id);
-  }, [started, over, minutes, mode, role, connected, rev]);
+  }, [started, over, minutes, mode, role, connected, rev, screen]);
   useEffect(() => {
-    if (mode !== "bot" || over || g.turn() !== "b") return;
+    if (screen !== "game" || mode !== "bot" || over || g.turn() !== "b") {
+      setThinking(false);
+      return;
+    }
     setThinking(true);
     const worker = new Worker(new URL("./bot.worker.ts", import.meta.url), {
       type: "module",
@@ -423,7 +481,7 @@ function App() {
       worker.terminate();
       if (botWorker.current === worker) botWorker.current = null;
     };
-  }, [rev, mode, depth, over]);
+  }, [rev, mode, depth, over, screen]);
   function undo() {
     if (mode === "online" || !moves.length) return;
     botWorker.current?.terminate();
@@ -448,10 +506,10 @@ function App() {
   }
   const status =
     ended ||
-    (g.isCheckmate()
+    (position.checkmate
       ? (g.turn() === "w" ? "Les Noirs" : "Les Blancs") +
         " gagnent — échec et mat"
-      : g.isDraw()
+      : position.draw
         ? "Partie nulle"
         : mode === "online" && !connected
           ? "En attente de connexion"
@@ -459,7 +517,7 @@ function App() {
             ? "L’ordinateur réfléchit…"
             : (g.turn() === "w" ? "Aux Blancs" : "Aux Noirs") +
               " de jouer" +
-              (g.isCheck() ? " — Échec !" : ""));
+              (position.check ? " — Échec !" : ""));
   const format = (n: number) =>
     minutes
       ? Math.floor(Math.ceil(n) / 60)
@@ -508,9 +566,23 @@ function App() {
     );
   }
   return (
-    <div className="shell">
+    <div
+      className="shell"
+      style={
+        {
+          ...spriteStyle(pieceSet),
+          "--board-light": getBoard(theme).light,
+          "--board-dark": getBoard(theme).dark,
+          "--board-frame": getBoard(theme).frame,
+        } as React.CSSProperties
+      }
+    >
       <header>
-        <div className="brand">
+        <button
+          className="brand"
+          onClick={goHome}
+          aria-label="Square Chess — Accueil"
+        >
           <span className="logo">
             <i />
             <i />
@@ -520,7 +592,29 @@ function App() {
           <span>
             square<span className="brand-accent">chess</span>
           </span>
-        </div>
+        </button>
+        <nav className="header-nav" aria-label="Navigation principale">
+          <button
+            className={screen === "home" ? "nav-active" : ""}
+            onClick={goHome}
+          >
+            Accueil
+          </button>
+          {hasGame && (
+            <button
+              className={screen === "game" ? "nav-active" : ""}
+              onClick={() => setScreen("game")}
+            >
+              Partie
+            </button>
+          )}
+          <button
+            className={screen === "appearance" ? "nav-active" : ""}
+            onClick={openAppearance}
+          >
+            Apparence
+          </button>
+        </nav>
         <div className="header-actions">
           <button
             className="subtle"
@@ -535,254 +629,256 @@ function App() {
           </button>
         </div>
       </header>
-      <main>
-        <section className="game-area">
-          <div className="topline">
-            <div>
-              <h1>Terrain de jeu</h1>
-              <span className="tiny">
-                {mode === "local"
-                  ? "Partie locale"
-                  : mode === "bot"
-                    ? "Entraînement"
-                    : "Salon privé"}
-              </span>
-            </div>
-            <button
-              className="iconbutton"
-              title="Retourner l’échiquier"
-              onClick={() => setFlip(!flip)}
-            >
-              ⇅
-            </button>
-          </div>
-          {player(flip ? "w" : "b")}
-          <div className="board-frame">
-            <div className="board" aria-label="Échiquier">
-              {Array.from({ length: 64 }, (_, i) => {
-                const r = Math.floor(i / 8),
-                  c = i % 8;
-                const rank = flip ? r + 1 : 8 - r,
-                  letter = file[flip ? 7 - c : c],
-                  s = (letter + rank) as Square,
-                  p = g.get(s);
-                const hint = legal.some((m) => m.to === s);
-                return (
-                  <button
-                    key={s}
-                    aria-label={s + (p ? " " + names[p.type] : "")}
-                    data-square={s}
-                    className={
-                      "square " +
-                      ((r + c) % 2 ? "dark" : "light") +
-                      (selected === s ? " selected" : "") +
-                      (last && (last.from === s || last.to === s)
-                        ? " last"
-                        : "") +
-                      (g.isCheck() && p?.type === "k" && p.color === g.turn()
-                        ? " check"
-                        : "")
-                    }
-                    onClick={() => squareClick(s)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      if (drag.current) tryMove(drag.current, s);
-                      drag.current = null;
-                    }}
-                  >
-                    {c === 0 && <span className="rank">{rank}</span>}
-                    {r === 7 && <span className="file">{letter}</span>}
-                    {p && (
-                      <span
-                        draggable={canPlay && p.color === g.turn()}
-                        onDragStart={() => {
-                          drag.current = s;
-                          setSelected(s);
-                        }}
-                      >
-                        <Piece color={p.color} type={p.type} />
-                      </span>
-                    )}
-                    {hint && <span className={p ? "capture-hint" : "hint"} />}
-                  </button>
-                );
-              })}
-            </div>
-            {promo && (
-              <div className="promotion">
-                <div>
-                  <strong>Promouvoir le pion</strong>
-                  <div className="choices">
-                    {(["q", "r", "b", "n"] as PieceSymbol[]).map((p) => (
-                      <button
-                        key={p}
-                        onClick={() => makeMove(promo.from, promo.to, p)}
-                      >
-                        <Piece color={g.turn()} type={p} />
-                      </button>
-                    ))}
-                  </div>
-                  <button className="subtle" onClick={() => setPromo(null)}>
-                    Annuler
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-          {player(flip ? "b" : "w")}
-          <div className="status">
-            <span className={over ? "dot ended" : "dot"} />
-            {status}
-          </div>
-        </section>
-        <aside>
-          <section className="panel">
-            <h2>Nouvelle partie</h2>
-            <div className="modes">
-              <button
-                className={mode === "local" ? "chosen" : ""}
-                onClick={() => changeMode("local")}
-              >
-                <span>♙</span>Deux joueurs
-              </button>
-              <button
-                className={mode === "bot" ? "chosen" : ""}
-                onClick={() => changeMode("bot")}
-              >
-                <span>♞</span>Ordinateur
-              </button>
-              <button
-                className={mode === "online" ? "chosen" : ""}
-                onClick={() => changeMode("online")}
-              >
-                <span>◎</span>En ligne
-              </button>
-            </div>
-            {mode === "bot" && (
-              <label>
-                Niveau
-                <select
-                  value={depth}
-                  onChange={(e) => setDepth(+e.target.value)}
-                >
-                  <option value={0}>Découverte</option>
-                  <option value={1}>Facile</option>
-                  <option value={2}>Intermédiaire</option>
-                  <option value={3}>Avancé</option>
-                </select>
-              </label>
-            )}
-            {mode === "online" ? (
-              <div className="online">
-                <p>
-                  {onlineStatus || "Invitez un ami à jouer sur son appareil."}
-                </p>
-                <p className="network-note">
-                  Mode bêta · connexion directe entre appareils.
-                </p>
-                {role === "host" && room ? (
-                  <>
-                    <div className="room-code">{room}</div>
-                    <button className="primary" onClick={() => copy(invite())}>
-                      Copier le lien d’invitation
-                    </button>
-                    <button className="subtle" onClick={disconnect}>
-                      Quitter le salon
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button className="primary" onClick={() => openRoom(true)}>
-                      Créer un salon privé
-                    </button>
-                    <div className="join">
-                      <input
-                        aria-label="Code du salon"
-                        placeholder="Code du salon"
-                        value={join}
-                        onChange={(e) => setJoin(e.target.value)}
-                      />
-                      <button onClick={() => openRoom(false)}>Rejoindre</button>
-                    </div>
-                    {role && (
-                      <button className="subtle" onClick={disconnect}>
-                        Quitter
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            ) : (
-              <>
-                <label>
-                  Cadence
-                  <div className="times">
-                    {[0, 3, 5, 10, 15].map((t) => (
-                      <button
-                        key={t}
-                        className={minutes === t ? "chosen" : ""}
-                        onClick={() => {
-                          minutesRef.current = t;
-                          setMinutes(t);
-                          reset(t);
-                        }}
-                      >
-                        {t === 0 ? "∞" : t + " min"}
-                      </button>
-                    ))}
-                  </div>
-                </label>
-                <button className="primary" onClick={() => reset()}>
-                  Lancer une nouvelle partie
+      {screen === "home" && (
+        <Home
+          hasGame={hasGame}
+          mode={mode}
+          onChoose={chooseMode}
+          onResume={() => setScreen("game")}
+          theme={theme}
+          onThemes={openAppearance}
+          onlineActive={connected}
+        />
+      )}
+      {screen === "setup" && (
+        <Setup
+          mode={setupMode}
+          minutes={setupMinutes}
+          depth={setupDepth}
+          setMinutes={setSetupMinutes}
+          setDepth={setSetupDepth}
+          onStart={beginGame}
+          onBack={goHome}
+          join={join}
+          setJoin={setJoin}
+          onHost={() => openRoom(true)}
+          onJoin={() => openRoom(false)}
+          theme={theme}
+        />
+      )}
+      {screen === "appearance" && (
+        <Appearance
+          theme={theme}
+          setTheme={setTheme}
+          pieceSet={pieceSet}
+          setPieceSet={setPieceSet}
+          showHints={showHints}
+          setShowHints={setShowHints}
+          animate={animate}
+          setAnimate={setAnimate}
+          onBack={() =>
+            setScreen(
+              appearanceReturn === "appearance" ? "home" : appearanceReturn,
+            )
+          }
+        />
+      )}
+      {screen === "game" && (
+        <main className="game-screen">
+          <section className="game-area">
+            <div className="topline">
+              <div>
+                <button className="back-link game-back" onClick={goHome}>
+                  ← Accueil
                 </button>
-              </>
-            )}
-          </section>
-          <section className="panel history">
-            <div className="panel-heading">
-              <h2>Historique</h2>
-              <span>{moves.length} coups</span>
+                <h1>
+                  {mode === "bot"
+                    ? "Contre l’ordinateur"
+                    : mode === "local"
+                      ? "Deux joueurs"
+                      : "Multijoueur"}
+                </h1>
+                <span className="tiny">
+                  {mode === "local"
+                    ? "Partie locale"
+                    : mode === "bot"
+                      ? "Entraînement"
+                      : "Salon privé"}
+                </span>
+              </div>
+              <button
+                className="iconbutton"
+                aria-label="Retourner l’échiquier"
+                title="Retourner l’échiquier"
+                onClick={() => setFlip(!flip)}
+              >
+                ⇅
+              </button>
             </div>
-            <div className="move-heading">
-              <span>#</span>
-              <span>Blancs</span>
-              <span>Noirs</span>
-            </div>
-            <div className="move-list">
-              {moves.length ? (
-                Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) => (
-                  <div className="move-row" key={i}>
-                    <span>{i + 1}.</span>
-                    <span>{moves[i * 2].san}</span>
-                    <span>{moves[i * 2 + 1]?.san || "—"}</span>
+            {player(flip ? "w" : "b")}
+            <div className="board-frame">
+              <Board
+                fen={fen}
+                canPlay={canPlay && !promo}
+                flip={flip}
+                last={last}
+                showHints={showHints}
+                animate={animate}
+                onMove={onBoardMove}
+              />
+              {promo && (
+                <div className="promotion">
+                  <div>
+                    <strong>Promouvoir le pion</strong>
+                    <div className="choices">
+                      {(["q", "r", "b", "n"] as PieceSymbol[]).map((p) => (
+                        <button
+                          key={p}
+                          aria-label={
+                            "Promouvoir en " +
+                            (
+                              {
+                                q: "dame",
+                                r: "tour",
+                                b: "fou",
+                                n: "cavalier",
+                              } as Record<string, string>
+                            )[p]
+                          }
+                          onClick={() => makeMove(promo.from, promo.to, p)}
+                        >
+                          <Piece color={g.turn()} type={p} />
+                        </button>
+                      ))}
+                    </div>
+                    <button className="subtle" onClick={() => setPromo(null)}>
+                      Annuler
+                    </button>
                   </div>
-                ))
-              ) : (
-                <div className="empty">Les coups apparaîtront ici.</div>
+                </div>
               )}
             </div>
-            <div className="tools">
-              <button
-                disabled={mode === "online" || !moves.length}
-                onClick={undo}
-                title="Annuler le dernier coup"
-              >
-                ↶ Annuler
-              </button>
-              <button onClick={() => copy(g.pgn())} disabled={!moves.length}>
-                PGN
-              </button>
-              <button
-                disabled={over || (mode === "online" && !connected)}
-                onClick={resign}
-              >
-                Abandonner
-              </button>
+            {player(flip ? "b" : "w")}
+            <div className="status">
+              <span className={over ? "dot ended" : "dot"} />
+              {status}
             </div>
           </section>
-        </aside>
-      </main>
+          <aside>
+            <section className="panel game-controls">
+              <div className="panel-heading">
+                <h2>Partie</h2>
+                <button
+                  className="subtle small-button"
+                  onClick={openAppearance}
+                >
+                  Apparence
+                </button>
+              </div>
+              {mode === "online" ? (
+                <div className="online">
+                  <p>
+                    {onlineStatus || "Invitez un ami à jouer sur son appareil."}
+                  </p>
+                  <p className="network-note">
+                    Mode bêta · connexion directe entre appareils.
+                  </p>
+                  {role === "host" && room && (
+                    <>
+                      <div className="room-code">{room}</div>
+                      <button
+                        className="primary"
+                        onClick={() => copy(invite())}
+                      >
+                        Copier le lien d’invitation
+                      </button>
+                    </>
+                  )}
+                  {role && (
+                    <button
+                      className="subtle"
+                      onClick={() => {
+                        disconnect();
+                        setHasGame(false);
+                        goHome();
+                      }}
+                    >
+                      Quitter le salon
+                    </button>
+                  )}
+                  {!role && (
+                    <button
+                      className="primary"
+                      onClick={() => chooseMode("online")}
+                    >
+                      Ouvrir un salon
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="game-detail">
+                    <span>Cadence</span>
+                    <strong>
+                      {minutes ? minutes + " min" : "Sans limite"}
+                    </strong>
+                  </div>
+                  {mode === "bot" && (
+                    <div className="game-detail">
+                      <span>Niveau</span>
+                      <strong>
+                        {
+                          ["Découverte", "Facile", "Intermédiaire", "Avancé"][
+                            depth
+                          ]
+                        }
+                      </strong>
+                    </div>
+                  )}
+                  <button className="primary" onClick={() => chooseMode(mode)}>
+                    Nouvelle partie
+                  </button>
+                </>
+              )}
+            </section>
+            <section className="panel history">
+              <div className="panel-heading">
+                <h2>Historique</h2>
+                <span>{moves.length} coups</span>
+              </div>
+              <div className="move-heading">
+                <span>#</span>
+                <span>Blancs</span>
+                <span>Noirs</span>
+              </div>
+              <div className="move-list">
+                {moves.length ? (
+                  Array.from(
+                    { length: Math.ceil(moves.length / 2) },
+                    (_, i) => (
+                      <div className="move-row" key={i}>
+                        <span>{i + 1}.</span>
+                        <span>{moves[i * 2].san}</span>
+                        <span>{moves[i * 2 + 1]?.san || "—"}</span>
+                      </div>
+                    ),
+                  )
+                ) : (
+                  <div className="empty">Les coups apparaîtront ici.</div>
+                )}
+              </div>
+              <div className="tools">
+                <button
+                  disabled={mode === "online" || !moves.length}
+                  onClick={undo}
+                  title="Annuler le dernier coup"
+                >
+                  ↶ Annuler
+                </button>
+                <button onClick={() => copy(g.pgn())} disabled={!moves.length}>
+                  PGN
+                </button>
+                <button
+                  disabled={over || (mode === "online" && !connected)}
+                  onClick={resign}
+                >
+                  Abandonner
+                </button>
+              </div>
+            </section>
+          </aside>
+        </main>
+      )}
       <footer>
         Square Chess <span>•</span> Échecs classiques
       </footer>
@@ -821,6 +917,8 @@ sprites.onload = () => {
   document.documentElement.classList.add("sprites");
 };
 sprites.src = base + "assets/chess-pieces.png";
+const atelier = new Image();
+atelier.src = base + "assets/chess-pieces-atelier.png";
 createRoot(document.getElementById("root")!).render(<App />);
 if (import.meta.env.PROD && "serviceWorker" in navigator)
   window.addEventListener("load", () =>
