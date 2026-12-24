@@ -1780,3 +1780,71 @@ footer {
 .draw-actions .confirm-actions { display:flex; gap:8px; }
 .draw-actions .confirm-actions > button { flex:1; }
 .draw-actions .primary { padding:10px 12px; }
+
+/* V0.5.1 — fit the complete board and clocks inside the desktop viewport. */
+@media (min-width: 901px) {
+  .shell.playing { max-width: 1480px; padding-inline: 26px; }
+  .playing header { height: 52px; min-height: 52px; }
+  .game-screen {
+    grid-template-columns: minmax(0,min(810px,calc(100dvh - 251px))) minmax(280px,380px);
+    gap: 24px;
+    padding: 8px 0 8px;
+  }
+  .game-screen:has(.ink-panel) { grid-template-columns: minmax(0,min(810px,calc(100dvh - 287px))) minmax(280px,380px); }
+  .game-screen .player { height: 40px; margin: 3px 0; }
+  .game-screen .avatar { width: 36px;height: 36px; }
+  .game-screen .avatar .piece { width:34px;height:34px; }
+  .game-screen .game-sidebar { padding-top: 0; max-height:calc(100dvh - 68px); overflow:auto; scrollbar-width:thin; }
+  .game-sidebar .move-list { max-height: min(300px, 32dvh); }
+  .game-screen .board-tools { padding:2px 4px; }
+  .game-screen .board-tools button { min-height:32px; }
+  .game-titlebar { padding: 1px 0; }
+}
+@media (min-width: 901px) and (max-height: 530px) {
+  /* On extremely short landscape windows, retain a usable board and permit page scrolling. */
+  .game-screen,.game-screen:has(.ink-panel) { grid-template-columns:minmax(300px,calc(100dvh - 220px)) minmax(260px,320px); }
+  .game-screen .game-sidebar { max-height:none; }
+}
+.position-card,.result-card { padding:14px 16px; }
+.position-card .panel-heading,.result-card h2 { margin-bottom:7px; }
+.position-card .opening-name { color:#e9d7af; font-weight:650; font-size:14px; min-height:20px; overflow-wrap:anywhere; }
+.material-rows { display:grid; gap:5px; margin-top:10px; }
+.material-row { display:grid; grid-template-columns:52px minmax(0,1fr) 28px; gap:6px; align-items:center; min-height:21px; font-size:12px; color:var(--muted); }
+.material-row .captured { flex-wrap:wrap; min-width:0; }
+.material-row .captured .piece {width:24px;height:24px;margin-right:-2px;}
+.material-row strong { text-align:right; font-variant-numeric:tabular-nums; }
+.material-plus { color:#e9c778; font-size:12px;font-weight:700; }
+.material-neutral { color:var(--muted);font-weight:500; }
+.player-side-label { font-size:11px; color:var(--muted); }
+.player .mobile-captures { display:none; }
+.eval-panel { border-top:1px solid var(--border); margin-top:10px;padding-top:8px; display:grid; gap:6px; }
+.eval-toggle { text-align:left; color:var(--gold); font-size:12px; padding:7px 9px; }
+.eval-caption { display:flex;justify-content:space-between;align-items:center; font-size:11px;color:var(--muted); }
+.eval-caption strong { color:#edf0f1;font-variant-numeric:tabular-nums; }
+.eval-meter { height:12px;border-radius:4px;overflow:hidden;background:#354050;border:1px solid #73808d; }
+.eval-meter span { display:block;height:100%;background:#eee5d6;transition:width .2s ease; }
+.result-card { border:1px solid #9e8558; background:linear-gradient(135deg,#253544,#182430); }
+.result-label { color:var(--gold); font-size:12px; font-weight:700; }
+.result-card h2 { color:#f4e4c5;font-size:22px;margin-top:6px; }
+.result-card p { margin:0 0 12px;color:var(--muted);font-size:13px; }
+.result-actions { display:grid;grid-template-columns:1fr auto;gap:8px; }
+.result-card>.subtle { margin-top:8px;width:100%;font-size:12px; }
+.draw-local { margin-top:8px;font-size:12px; }
+.increment-field { display:grid; gap:7px; margin-top:12px; }
+.increment-field label { color:var(--muted);font-size:12px; }
+.increment-choices { display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px; }
+.increment-choices button { padding:7px 3px; font-size:12px; }
+.increment-choices .chosen { color:var(--gold); border-color:var(--gold); background:#d5b77619;}
+.pgn-dialog { width:min(600px,calc(100vw - 28px))!important; }
+.pgn-dialog textarea { width:100%;resize:vertical;min-height:180px;border:1px solid var(--border);background:#101923;color:#ecedf1;padding:12px;border-radius:8px;font:12px/1.6 ui-monospace,monospace; margin:8px 0 14px; }
+.pgn-dialog .confirm-actions { flex-wrap:wrap; }
+@media (max-width:700px) {
+  .position-card { padding:12px; }
+  .game-screen .player-side-label { display:none; }
+  .player .mobile-captures { display:flex; min-height:16px; }
+  .player .mobile-captures:empty::after { content:""; }
+  .material-rows { display:none; }
+  .result-card h2 {font-size:20px;}
+}
+@media (min-width:701px) { .cadence-grid { grid-template-columns:repeat(7,minmax(0,1fr)); } }
+@media (max-width:700px) { .cadence-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }

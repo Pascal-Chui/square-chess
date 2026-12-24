@@ -28,6 +28,7 @@ test("two independent browsers synchronize, continue with a closed tab, then rec
   expect(code).toMatch(/^s-[a-f0-9]{20}$/);
   await joinRoom(b,code);
   await expect(a.getByText("Partie synchronisée",{exact:true})).toBeVisible();
+  await expect(a.getByRole("button",{name:"Évaluation Stockfish"})).toHaveCount(0);
   await expect(b.locator(".board .square").first()).toHaveAttribute("data-square","h1");
   await move(a,"e2","e4");
   await expect(square(b,"e4").locator(".piece-slot")).toHaveCount(1);

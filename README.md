@@ -2,7 +2,7 @@
 
 Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivoire, onyx et or.
 
-**Version 0.5.0** · [Jouer](https://pascal-chui.github.io/square-chess/)
+**Version 0.5.1** · [Jouer](https://pascal-chui.github.io/square-chess/)
 
 ## Fonctionnalités
 
@@ -14,7 +14,9 @@ Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivo
 - Annotations privées : clic droit sur une case pour la marquer, clic droit et glissement pour tracer une flèche. Sur mobile, bouton Tracer puis glisser ou toucher deux cases. Trois couleurs, suppression et bascule jeu/tracé. Les marques disparaissent lorsque la position affichée change.
 - Historique interactif en lecture seule : premier coup, précédent, suivant, dernier, clic sur la notation, raccourcis ←/→ et Home/End. Le retour au direct rétablit la position réelle sans modifier la partie.
 - Réglages séparés Apparence / Jeu : coordonnées, dernier coup, coups légaux, animation, annotations et promotion automatique en dame (facultative).
-- Chronomètre, historique SAN et copie PGN, retournement de l'échiquier, sélection puis destination au toucher ou au clic, glisser-déposer direct au doigt et à la souris, indicateurs de coups légaux et animation désactivables.
+- Chronomètre, historique SAN et aperçu, copie et téléchargement .pgn, retournement de l'échiquier, sélection puis destination au toucher ou au clic, glisser-déposer direct au doigt et à la souris, indicateurs de coups légaux et animation désactivables.
+- Cadences de 1, 3, 5, 10, 15 et 30 minutes ou libre ; incréments de 0, 1, 2, 3, 5 ou 10 secondes par coup. Préférences de cadence conservées par mode. Historique défilant automatiquement, pièces capturées et avantage matériel, identification de 39 familles d’ouvertures courantes, évaluation facultative Stockfish (désactivée pendant une partie en ligne active).
+- Résultat définitif, annonce du motif, rejouer/revoir/exporter, confirmation avant abandon et nulle par accord mutuel en local et en multijoueur. Annuler est réservé aux parties locales ou ordinateur en cours.
 - Multijoueur V0.5 : serveur arbitre indépendant des navigateurs, validation légale et du tour, contrôle de version contre les doublons/conflits, chronomètre basé sur le temps du serveur, reprise automatique après coupure ou fermeture de page, proposition/refus/acceptation de nulle et abandon synchronisé. Les salons ont deux places privées et des secrets aléatoires conservés sur l'appareil ; aucun compte n'est encore nécessaire.
 - **Activation serveur requise** : le dépôt contient le serveur, l'adaptateur PostgreSQL/Supabase et la migration, mais GitHub Pages seul ne les exécute pas. Si aucun serveur n'est configuré, le mode direct WebRTC de la V0.4 reste accessible avec l'indication « Direct · bêta ». Voir [Déploiement du multijoueur](docs/multiplayer.md).
 - PWA : installation sur Android/ordinateur compatible et ajout à l'écran d'accueil iOS. Après une première visite réussie sur HTTPS, modes locaux disponibles hors connexion. Le service worker ne fonctionne pas en ouvrant directement index.html.
@@ -70,17 +72,19 @@ La version 19.0.2 du paquet npm `stockfish` est épinglée. Le build copie uniqu
 ## Limites connues
 
 - Stockfish 19 Lite utilise un réseau neuronal réduit à un seul thread pour s'adapter aux hébergements statiques et aux mobiles. Sa force dépend de l'appareil, du niveau et du temps de calcul. Les navigateurs modernes avec WebAssembly sont requis. En cas d'erreur du moteur, le jeu indique l'échec et propose une nouvelle tentative ; aucune IA faible de remplacement n'est utilisée.
-- Le chronomètre n'est pas un arbitre FIDE certifié ; l'expiration du temps est simplifiée, et annuler un coup ne restaure pas le temps écoulé.
-- La version 0.4 sauvegarde une partie hors ligne en cours sur l’appareil (mode, PGN, niveau, cadence, orientation, temps restant et résultat). Les anciennes sauvegardes PGN n’incluaient pas ces réglages et sont importées comme parties locales. Le temps local/ordinateur est suspendu dans les menus.
+- Le chronomètre n'est pas un arbitre FIDE certifié ; l'expiration du temps est simplifiée, et l’annulation restaure les horloges des coups disposant d’un instantané. Les sauvegardes antérieures à la V0.5.1 peuvent ne pas comporter ces instantanés.
+- La version 0.5.1 sauvegarde une partie hors ligne en cours sur l’appareil (mode, PGN, niveau, cadence, orientation, temps restant et résultat). Les anciennes sauvegardes PGN n’incluaient pas ces réglages et sont importées comme parties locales. Le temps local/ordinateur est suspendu dans les menus.
 - Avec le serveur activé, le chronomètre commence lorsque les deux places sont occupées. Le temps est déduit des horodatages du serveur, même sans navigateurs ouverts ; le résultat d'une expiration est matérialisé au prochain accès. Hors connexion, le navigateur affiche une estimation et interdit les coups jusqu'à la resynchronisation. La reprise automatique dépend du secret local ; effacer le stockage ou changer d'appareil perd l'accès. Les salons sont conservés sept jours depuis leur dernière modification (nettoyage à la création d'un nouveau salon).
 - En mode direct de secours, le chronomètre reste détenu par l'hôte ; fermer son navigateur peut interrompre la partie. Ce mode ne promet pas de reprise persistante.
-- Le mode direct dépend de PeerJS/WebRTC. Le mode serveur utilise des demandes HTTPS périodiques (environ une seconde en jeu, plus espacées en arrière-plan). Pas de matchmaking, de classement, de compte, ni d'anti-triche contre l'assistance externe. Les codes de salon sont des invitations ; les secrets individuels ne figurent jamais dans les liens. Le serveur est destiné à un jeu amical, pas à des compétitions homologuées.
+- Le mode direct dépend de PeerJS/WebRTC. Le mode serveur utilise des demandes HTTPS périodiques (environ une seconde en jeu, plus espacées en arrière-plan). Pas de matchmaking, de salon public, de tchat, de classement, de compte, ni d'anti-triche contre l'assistance externe. Les codes de salon sont des invitations ; les secrets individuels ne figurent jamais dans les liens. Le serveur est destiné à un jeu amical, pas à des compétitions homologuées.
 - Pas de licence open-source attribuée au code original à ce stade ; les dépendances conservent leurs propres licences. La visibilité publique du dépôt n'impose pas de licence au code original.
 
 ## Structure
 
 `src/main.tsx` navigation et gestion de partie ; `src/Board.tsx` interactions de l’échiquier ; `src/Menu.tsx` écrans d’accueil et réglages ; `src/themes.ts` registre des thèmes et pièces ; `src/stockfish.ts` commandes UCI et niveaux du moteur ; `src/spriteGeometry.ts` mesures pixel des atlas ; `scripts/prepare-engine.mjs` copie la distribution Stockfish à la compilation ;
 `public/assets/` pièces et icônes ; `scripts/precache.mjs` cache PWA ; `tests/` tests de règles ; `e2e/` tests d’interface navigateur.
+
+Les noms d’ouvertures courantes sont reconnus par position ; la couverture est volontairement limitée et ne remplace pas une base ECO complète. Référence : [chess-openings](https://github.com/lichess-org/chess-openings), données CC0.
 
 Les fonctions de dessin, historique et réglages s’inspirent de comportements documentés sur Chess.com et Lichess sans reproduire leurs interfaces : https://support.chess.com/en/articles/8568781-how-can-i-draw-arrows-on-the-board-like-streamers-do et https://lichess.org/analysis/help.
 

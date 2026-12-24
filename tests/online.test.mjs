@@ -142,3 +142,19 @@ test("bad input and oversized bodies are rejected and CORS preflight is supporte
   assert.equal((await handler(new Request("http://localhost/api",{method:"POST",body:"{"}))).status,400);
   assert.equal((await handler(new Request("http://localhost/api",{method:"POST",body:JSON.stringify({action:"create",code:code(),token:[],minutes:0})}))).status,400);
 });
+
+test("server accepts 1+2 bullet and grants increment to the mover only on legal moves",async()=>{
+  const f=fixture();
+  assert.equal((await f.call("create",f.white,{minutes:0,increment:2})).status,400);
+  const c=await f.call("create",f.white,{minutes:1,increment:2});
+  assert.equal(c.status,201);assert.equal(c.data.increment,2);
+  const state=(await f.call("join",f.black)).data;
+  f.advance(500);
+  const invalid=await f.call("move",f.white,{version:state.version,from:"e2",to:"e5"});
+  assert.equal(invalid.status,400);
+  const valid=await f.call("move",f.white,{version:state.version,from:"e2",to:"e4"});
+  assert.deepEqual(valid.data.clock,[61.5,60]);
+  f.advance(1000);
+  const reply=await f.call("move",f.black,{version:valid.data.version,from:"e7",to:"e5"});
+  assert.deepEqual(reply.data.clock,[61.5,61]);
+});

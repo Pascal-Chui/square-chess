@@ -1,6 +1,7 @@
 // Portable authoritative room protocol. The injected store must provide atomic CAS.
 // Clients never submit a clock, PGN, colour, or result. Only the server decides them.
-const CADENCES = [0, 3, 5, 10, 15, 30];
+const CADENCES = [0, 1, 3, 5, 10, 15, 30];
+const INCREMENTS = [0,1,2,3,5,10];
 const CODE = /^s-[a-f0-9]{20}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
 const SQUARE = /^[a-h][1-8]$/;
@@ -69,7 +70,7 @@ function checkTimeout(s, game, now) {
 function publicState(row, game, color, now) {
   const s = row.state;
   return { protocol: 1, code: row.code, version: row.version, color, status: s.status,
-    minutes: s.minutes, pgn: s.pgn, fen: game.fen(), turn: game.turn(),
+    minutes: s.minutes, increment: s.increment ?? 0, pgn: s.pgn, fen: game.fen(), turn: game.turn(),
     clock: clockAt(s, game, now).map(ms => ms / 1000), ended: s.ended,
     drawOffer: s.drawOffer, serverTime: now };
 }
@@ -107,9 +108,9 @@ export function createHandler({ Chess, store, now = getNow, onError = () => {} }
         const stamp = now();
         if (!row) {
           if (action !== "create") fail(404,"missing","Salon introuvable ou expiré.");
-          if (!CADENCES.includes(data.minutes)) fail(400,"cadence","Cadence invalide.");
+          if (!CADENCES.includes(data.minutes) || !INCREMENTS.includes(data.increment ?? 0) || (!data.minutes && (data.increment ?? 0))) fail(400,"cadence","Cadence invalide.");
           const fresh = { code, version: 0, expires_at: new Date(stamp + TTL).toISOString(),
-            state: { whiteHash: hash, blackHash: null, status: "waiting", pgn: "", minutes: data.minutes,
+            state: { whiteHash: hash, blackHash: null, status: "waiting", pgn: "", minutes: data.minutes, increment: data.increment ?? 0,
               clockMs: [data.minutes * 60000, data.minutes * 60000], turnStartedAt: null, ended: "", drawOffer: null } };
           if (await store.create(fresh)) return json(publicState(fresh,new Chess(),"w",stamp),201);
           continue;
@@ -162,8 +163,10 @@ export function createHandler({ Chess, store, now = getNow, onError = () => {} }
                 (data.promotion !== undefined && !["q","r","b","n"].includes(data.promotion)))
               fail(400,"move","Coup invalide.");
             const remaining = clockAt(s,game,stamp);
+            const mover = game.turn() === "w" ? 0:1;
             try { game.move({ from: data.from, to: data.to, promotion: data.promotion }); }
             catch { fail(400,"move","Coup illégal."); }
+            if (s.minutes) remaining[mover] += (s.increment ?? 0)*1000;
             // An opponent move implicitly declines a draw offer; your own move doesn't.
             next = { ...s, pgn: game.pgn(), clockMs: remaining, turnStartedAt: stamp,
               drawOffer: s.drawOffer === opponent(color) ? null : s.drawOffer };

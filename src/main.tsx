@@ -2,6 +2,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -12,7 +13,8 @@ import "./style.css";
 import { Board } from "./Board";
 import { Piece } from "./Piece";
 import { inkColors, type InkColor } from "./annotations";
-import { clockRuns, storedSession, type LocalSession } from "./session";
+import { clockRuns, storedSession, type LocalSession, validCadence, setupPreference, saveSetupPreference } from "./session";
+import { material, capturedBy, outcome, undoAllowed, exportPgn, opening, readEvaluation, evaluationLabel, evaluationPercent, type Evaluation } from "./game-details";
 import { configuredEndpoint, readRoom, writeRoom, clearRoom, newRoom, roomRequest, RoomError, serverCode,
   type RoomSession, type RoomState, type RoomAction, type RoomMove } from "./online";
 import { defaultLevel, levelAt, engineOptions, positionCommand, parseBestMove } from "./stockfish";
@@ -46,7 +48,9 @@ type Wire =
       fen: string;
       clock: Time;
       minutes: number;
+      increment?: number;
       ended: string;
+      drawOffer?: Color | null;
     }
   | {
       type: "move";
@@ -55,7 +59,8 @@ type Wire =
       promotion?: PieceSymbol;
       base: string;
     }
-  | { type: "resign" };
+  | { type: "resign" }
+  | { type: "offer-draw" | "accept-draw" | "decline-draw" };
 const base = import.meta.env.BASE_URL;
 function App() {
   const [saved] = useState(storedSession);
@@ -81,8 +86,9 @@ function App() {
     [screen, setScreen] = useState<Screen>(roomLink && !retainedRoom ? "setup" : "home"),
     [appearanceReturn, setAppearanceReturn] = useState<Screen>("home"),
     [setupMode, setSetupMode] = useState<Mode>(roomLink ? "online" : "bot"),
-    [setupMinutes, setSetupMinutes] = useState(10),
-    [setupDepth, setSetupDepth] = useState(defaultLevel),
+    [setupMinutes, setSetupMinutes] = useState(() => setupPreference(roomLink ? "online":"bot").minutes),
+    [setupIncrement, setSetupIncrement] = useState(() => setupPreference(roomLink ? "online":"bot").increment),
+    [setupDepth, setSetupDepth] = useState(() => setupPreference(roomLink ? "online":"bot").depth),
     [hasGame, setHasGame] = useState(!!retainedRoom || !!saved),
     [theme, setTheme] = useState<BoardTheme>(() =>
       savedPreference("square-board-theme", boards, "royal"),
@@ -102,10 +108,16 @@ function App() {
     [reviewPly, setReviewPly] = useState<number | null>(null),
     [confirmResign, setConfirmResign] = useState(false),
     [confirmForget, setConfirmForget] = useState(false),
+    [confirmDraw, setConfirmDraw] = useState(false),
+    [pgnPreview, setPgnPreview] = useState(false),
+    [evalEnabled, setEvalEnabled] = useState(false),
+    [evaluation, setEvaluation] = useState<Evaluation | null>(null),
+    [evalFailed, setEvalFailed] = useState(false),
     [rev, refresh] = useState(0),
     [mode, setMode] = useState<Mode>(retainedRoom ? "online" : saved?.mode ?? "local"),
     [flip, setFlip] = useState(retainedRoom ? retainedRoom.color === "b" : saved?.flip ?? false),
     [minutes, setMinutes] = useState(retainedRoom?.minutes ?? saved?.minutes ?? 10),
+    [increment, setIncrement] = useState(retainedRoom?.increment ?? saved?.increment ?? 0),
     [clock, setClock] = useState<Time>(retainedRoom ? [retainedRoom.minutes*60,retainedRoom.minutes*60] : saved?.clock ?? [600, 600]),
     [started, setStarted] = useState(retainedRoom ? false : saved?.started ?? false),
     [ended, setEnded] = useState(retainedRoom ? "" : saved?.ended ?? ""),
@@ -130,6 +142,10 @@ function App() {
     modeRef = useRef(mode),
     roleRef = useRef(role),
     minutesRef = useRef(minutes),
+    incrementRef = useRef(increment),
+    clockHistory = useRef<Time[]>(retainedRoom ? [] : saved?.clockHistory ?? []),
+    clockAnchor = useRef<number|null>(null),
+    drawOfferRef = useRef<Color|null>(null),
     endedRef = useRef(ended),
     connectedRef = useRef(connected),
     startedRef = useRef(started),
@@ -156,6 +172,9 @@ function App() {
   const shownFen = viewing ? (shownPly === 0 ? moves[0]?.before ?? fen : moves[shownPly - 1].after) : fen;
   const shownLast = viewing ? moves[shownPly - 1] : last;
   const shownMoves = useMemo(() => moves.slice(0, shownPly), [moves, shownPly]);
+  const shownMaterial = useMemo(() => material(shownFen), [shownFen]);
+  const shownOpening = useMemo(() => opening(shownMoves), [shownMoves]);
+  const shownCaptures = useMemo(() => ({w:capturedBy(shownMoves,"w"),b:capturedBy(shownMoves,"b")}), [shownMoves]);
   const navigateMove = useCallback((ply: number) => {
     const clamped = Math.max(0, Math.min(ply, moves.length));
     setReviewPly(clamped === moves.length ? null : clamped);
@@ -170,23 +189,30 @@ function App() {
         navigateMove(e.key === "Home" ? 0 : e.key === "End" ? moves.length : shownPly + (e.key === "ArrowLeft" ? -1 : 1));
       }
       if (e.key === "Escape") {
-        setDrawMode(false); clearMarks(n => n + 1); setPromo(null); setConfirmResign(false); setConfirmForget(false);
+        setDrawMode(false); clearMarks(n => n + 1); setPromo(null); setConfirmResign(false); setConfirmForget(false); setConfirmDraw(false); setPgnPreview(false);
       }
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   }, [screen, shownPly, moves.length, navigateMove]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const list = moveListRef.current;
     if (!list) return;
+    if (!viewing) { list.scrollTop = list.scrollHeight; return; }
     const selected = list.querySelector<HTMLElement>(".move-current");
     if (selected) {
       const row = selected.getBoundingClientRect(), viewport = list.getBoundingClientRect();
       if (row.bottom > viewport.bottom) list.scrollTop += row.bottom - viewport.bottom + 5;
       else if (row.top < viewport.top) list.scrollTop -= viewport.top - row.top + 5;
     } else if (shownPly === 0) list.scrollTop = 0;
-  }, [shownPly, screen, moves.length]);
+  }, [shownPly, screen, moves.length, viewing]);
+  const result = useMemo(() => outcome(game.current,ended), [rev,ended]);
   const over = position.gameOver || !!ended;
+  // An analysis worker is permitted only against the computer, in local play by
+  // explicit opt-in, or after the online game is over. Never during live online play.
+  const analysisAllowed = mode !== "online" || over;
+  const canUndo = undoAllowed(game.current,ended,mode,viewing);
+  const pgn = useMemo(() => exportPgn(game.current,ended), [rev,ended]);
   const myColor = mode === "online" ? (role === "guest" ? "b" : "w") : "w";
   const canPlay =
     screen === "game" &&
@@ -204,14 +230,14 @@ function App() {
     if (!hasGame || mode === "online") return;
     const save = () => {
       const session: LocalSession = { version: 1, mode, pgn: position.pgn,
-        minutes, depth, flip, clock: clockRef.current, started: startedRef.current,
+        minutes, increment, depth, flip, clock: clockRef.current, clockHistory:clockHistory.current, started: startedRef.current,
         ended: endedRef.current };
       try { localStorage.setItem("square-session-v1", JSON.stringify(session)); } catch {}
     };
     save();
     window.addEventListener("pagehide", save);
     return () => window.removeEventListener("pagehide", save);
-  }, [hasGame, mode, rev, minutes, depth, flip, started, ended, Math.ceil(clock[0]), Math.ceil(clock[1])]);
+  }, [hasGame, mode, rev, minutes, increment, depth, flip, started, ended, Math.ceil(clock[0]), Math.ceil(clock[1])]);
   function timeSet(v: Time) {
     clockRef.current = v;
     setClock(v);
@@ -238,6 +264,7 @@ function App() {
     remoteSnapshot.current = { state:data, receivedAt:performance.now() };
     timeSet(data.clock);
     minutesRef.current = data.minutes; setMinutes(data.minutes);
+    incrementRef.current = data.increment ?? 0; setIncrement(incrementRef.current);
     start(data.status === "active" || game.current.history().length > 0);
     end(data.ended);
     setDrawOffer(data.drawOffer);
@@ -248,7 +275,7 @@ function App() {
       data.status === "finished" ? "Partie terminée" : "Partie synchronisée");
     if (pendingAction.current) {
       pendingAction.current = null;
-      if (!writeRoom({...session, pending:null, minutes:data.minutes}))
+      if (!writeRoom({...session, pending:null, minutes:data.minutes, increment:data.increment ?? 0}))
         setNotice("Impossible d’enregistrer le salon sur cet appareil.");
     }
     if (data.status === "finished") remoteStopped.current = true;
@@ -269,7 +296,7 @@ function App() {
       polling = true;
       try {
         const action = pendingAction.current || "sync";
-        const data = await roomRequest(session,action,{minutes:session.minutes});
+        const data = await roomRequest(session,action,{minutes:session.minutes,increment:session.increment ?? 0});
         if (disposed || remoteRef.current !== session) return;
         acceptRemote(session,data);
         delay = document.hidden ? 4000 : data.status === "waiting" ? 1500 : 900;
@@ -331,7 +358,9 @@ function App() {
         fen: game.current.fen(),
         clock: clockRef.current,
         minutes: minutesRef.current,
+        increment: incrementRef.current,
         ended: endedRef.current,
+        drawOffer: drawOfferRef.current,
       };
       conn.current.send(msg);
     }
@@ -345,6 +374,9 @@ function App() {
     setDrawMode(false);
     clearMarks(n => n + 1);
     game.current = new Chess();
+    clockHistory.current=[]; clockAnchor.current=null;
+    setEvalEnabled(false); setPgnPreview(false); setConfirmDraw(false); setConfirmResign(false);
+    drawOfferRef.current=null; setDrawOffer(null);
     timeSet([next * 60, next * 60]);
     start(false);
     end("");
@@ -354,7 +386,7 @@ function App() {
   function disconnect() {
     remoteRef.current = null; remoteSnapshot.current = null; pendingAction.current = null;
     remoteWriting.current = false; remoteStopped.current = false;
-    clearRoom(); setServerSession(null); setRemoteBusy(false); setDrawOffer(null); setRemotePhase("connecting");
+    clearRoom(); setServerSession(null); setRemoteBusy(false); drawOfferRef.current=null; setDrawOffer(null); setRemotePhase("connecting");
     const oldConnection = conn.current,
       oldPeer = peer.current;
     conn.current = null;
@@ -377,6 +409,9 @@ function App() {
       if (local.pgn) restored.loadPgn(local.pgn);
       game.current = restored; modeRef.current = local.mode; setMode(local.mode);
       minutesRef.current = local.minutes; setMinutes(local.minutes); setDepth(local.depth);
+      incrementRef.current=local.increment??0; setIncrement(incrementRef.current);
+      clockHistory.current=local.clockHistory??[]; clockAnchor.current=null;
+      setEvalEnabled(false);
       setFlip(local.flip); timeSet(local.clock); start(local.started); end(local.ended);
       setHasGame(true); render();
     } else setHasGame(false);
@@ -388,6 +423,8 @@ function App() {
       setScreen("game");
       return;
     }
+    const preference = setupPreference(m);
+    setSetupMinutes(preference.minutes); setSetupIncrement(preference.increment); setSetupDepth(preference.depth);
     setSetupMode(m);
     setScreen("setup");
   }
@@ -397,11 +434,20 @@ function App() {
     setMode(setupMode);
     minutesRef.current = setupMinutes;
     setMinutes(setupMinutes);
+    incrementRef.current=setupMinutes ? setupIncrement:0; setIncrement(incrementRef.current);
     setDepth(setupDepth);
     setFlip(false);
     reset(setupMinutes);
     setHasGame(true);
     setScreen("game");
+  }
+  useEffect(() => {
+    if (screen==="setup") saveSetupPreference(setupMode,{minutes:setupMinutes,increment:setupMinutes ? setupIncrement:0,depth:setupDepth});
+  },[screen,setupMode,setupMinutes,setupIncrement,setupDepth]);
+  function replay() {
+    if (!over) return;
+    if (mode==="online") { leaveRoom(); setSetupMode("online"); setSetupMinutes(minutes); setSetupIncrement(increment); setScreen("setup"); return; }
+    reset(minutes); setScreen("game");
   }
   function openAppearance() {
     if (screen === "appearance") return;
@@ -426,10 +472,28 @@ function App() {
       localStorage.setItem("square-auto-queen", String(autoQueen));
     } catch {}
   }, [theme, pieceSet, showHints, animate, showCoordinates, showLast, drawEnabled, autoQueen]);
+  function settleClock() {
+    if (clockAnchor.current === null || endedRef.current || game.current.isGameOver() || !minutesRef.current || remoteRef.current) return !endedRef.current;
+    const now=performance.now(),i=game.current.turn()==="w"?0:1;
+    const next=[...clockRef.current] as Time;
+    next[i]=Math.max(0,next[i]-(now-clockAnchor.current)/1000);
+    clockAnchor.current=now; timeSet(next);
+    if(next[i]<=0) {
+      end((i===0?"Les Noirs":"Les Blancs")+" gagnent — temps écoulé"); publish(); return false;
+    }
+    return true;
+  }
   function apply(from: Square, to: Square, promotion?: PieceSymbol) {
+    if (endedRef.current || game.current.isGameOver() || !settleClock()) return false;
     try {
       const move = game.current.move({ from, to, promotion });
       if (!move) return false;
+      clockHistory.current.push([...clockRef.current] as Time);
+      if (minutesRef.current && incrementRef.current) {
+        const next=[...clockRef.current] as Time;
+        next[move.color==="w"?0:1]+=incrementRef.current; timeSet(next);
+      }
+      if (drawOfferRef.current && drawOfferRef.current!==move.color) { drawOfferRef.current=null;setDrawOffer(null); }
       start(true);
       render();
       publish();
@@ -527,13 +591,17 @@ function App() {
       ) {
         end("Les Blancs gagnent — abandon");
         publish();
+      } else if (host && (d.type==="offer-draw" || d.type==="accept-draw" || d.type==="decline-draw") && !endedRef.current && !game.current.isGameOver()) {
+        if(d.type==="offer-draw" && !drawOfferRef.current){drawOfferRef.current="b";setDrawOffer("b");}
+        else if(d.type!=="offer-draw" && drawOfferRef.current==="w"){if(d.type==="accept-draw")end("Partie nulle — accord mutuel");drawOfferRef.current=null;setDrawOffer(null);}
+        publish();
       } else if (!host && d.type === "state") {
         try {
           if (
             !Array.isArray(d.clock) ||
             d.clock.length !== 2 ||
             !d.clock.every((t) => Number.isFinite(t) && t >= 0) ||
-            ![0, 3, 5, 10, 15, 30].includes(d.minutes)
+            !validCadence(d.minutes,d.increment??0)
           )
             return;
           const changed = game.current.fen() !== d.fen;
@@ -547,6 +615,9 @@ function App() {
           timeSet(d.clock);
           minutesRef.current = d.minutes;
           setMinutes(d.minutes);
+          incrementRef.current=d.increment??0;setIncrement(incrementRef.current);
+          const offer=d.drawOffer==="w"||d.drawOffer==="b"?d.drawOffer:null;
+          drawOfferRef.current=offer;setDrawOffer(offer);
           end(d.ended || "");
           if (changed) render();
         } catch {
@@ -576,13 +647,14 @@ function App() {
     const code = join.trim().toLowerCase();
     if (!asHost && !serverCode(code)) { setNotice("Code de salon serveur invalide."); return; }
     disconnect();
-    const session = newRoom(endpoint,asHost,setupMinutes,code);
+    const session = newRoom(endpoint,asHost,setupMinutes,code,setupMinutes?setupIncrement:0);
     remoteRef.current = session; pendingAction.current = session.pending; setServerSession(session);
     if (!writeRoom(session)) setNotice("Stockage local indisponible : reprise après fermeture non garantie.");
     modeRef.current = "online"; setMode("online");
     roleRef.current = asHost ? "host":"guest"; setRole(roleRef.current);
     setFlip(!asHost); setRoom(session.code); setOnlineStatus("Connexion au serveur…");
     minutesRef.current = setupMinutes; setMinutes(setupMinutes);
+    incrementRef.current=setupMinutes?setupIncrement:0;setIncrement(incrementRef.current);
     reset(setupMinutes); setHasGame(true); setScreen("game");
   }
   function openRoom(asHost: boolean) {
@@ -608,6 +680,7 @@ function App() {
     setOnlineStatus("Connexion au service…");
     minutesRef.current = setupMinutes;
     setMinutes(setupMinutes);
+    incrementRef.current=setupMinutes?setupIncrement:0;setIncrement(incrementRef.current);
     reset(setupMinutes);
     setHasGame(true);
     setScreen("game");
@@ -659,24 +732,13 @@ function App() {
   }, [notice]);
   const runningClock = !serverSession && clockRuns({mode, screen, role, started, over, minutes, botError});
   useEffect(() => {
-    if (!runningClock) return;
-    let previous = performance.now();
-    const id = setInterval(() => {
-      const now = performance.now();
-      if (endedRef.current) return;
-      const delta = (now - previous) / 1000;
-      previous = now;
-      const i = game.current.turn() === "w" ? 0 : 1;
-      const next = [...clockRef.current] as Time;
-      next[i] = Math.max(0, next[i] - delta);
-      timeSet(next);
-      if (next[i] <= 0) {
-        end((i === 0 ? "Les Noirs" : "Les Blancs") + " gagnent — temps écoulé");
-        publish();
-      } else if (modeRef.current === "online") publish();
-    }, 250);
-    return () => clearInterval(id);
-  }, [runningClock, rev]);
+    if (!runningClock) { clockAnchor.current=null; return; }
+    clockAnchor.current=performance.now();
+    const id=window.setInterval(()=>{
+      if (settleClock() && modeRef.current==="online") publish();
+    },200);
+    return ()=>{window.clearInterval(id);clockAnchor.current=null;};
+  },[runningClock]);
   useEffect(() => {
     if (screen !== "game" || mode !== "bot" || over || g.turn() !== "b") {
       setThinking(false);
@@ -742,23 +804,77 @@ function App() {
     worker.postMessage("uci");
     return cleanup;
   }, [rev, mode, depth, over, screen, botAttempt]);
+  useEffect(()=>{
+    setEvaluation(null);setEvalFailed(false);
+    if(!evalEnabled||!analysisAllowed||screen!=="game"||thinking||(mode==="bot"&&!over&&!viewing&&g.turn()==="b"))return;
+    const analysisPosition=new Chess(shownFen);
+    if(analysisPosition.isCheckmate()) {setEvaluation({mate:0,winner:analysisPosition.turn()==="w"?"b":"w"});return;}
+    if(analysisPosition.isDraw()){setEvaluation({cp:0});return;}
+    let worker:Worker;
+    try{worker=new Worker(new URL(base+"engine/stockfish-19-lite-single.js",document.baseURI));}
+    catch{setEvalFailed(true);return;}
+    let latest:Evaluation|null=null,ready=false,closed=false;
+    const cleanup=()=>{if(!closed){closed=true;worker.terminate();window.clearTimeout(timer);}};
+    const fail=()=>{setEvalFailed(true);cleanup();};
+    const timer=window.setTimeout(fail,12000);
+    worker.onmessage=e=>{
+      if(closed)return;
+      for(const message of String(e.data).split("\n")){
+        const line=message.trim();
+        if(line==="uciok"){worker.postMessage("setoption name Hash value 16");worker.postMessage("setoption name UCI_LimitStrength value false");worker.postMessage("setoption name Skill Level value 20");worker.postMessage("isready");}
+        else if(line==="readyok"&&!ready){ready=true;worker.postMessage(positionCommand(shownFen,shownMoves));worker.postMessage("go movetime 550");}
+        else if(line.startsWith("bestmove")){if(latest)setEvaluation(latest);else setEvalFailed(true);cleanup();}
+        else {const value=readEvaluation(line,analysisPosition.turn());if(value)latest=value;}
+      }
+    };
+    worker.onerror=fail;worker.onmessageerror=fail;worker.postMessage("uci");
+    return cleanup;
+  },[evalEnabled,analysisAllowed,screen,shownFen,shownPly,thinking,mode,over,viewing]);
   function undo() {
-    if (mode === "online" || !moves.length) return;
+    // Guard the live model as well as the disabled button—finished games must never mutate.
+    if (!undoAllowed(game.current,endedRef.current,modeRef.current,viewing) || !settleClock()) return;
     botWorker.current?.terminate();
     botWorker.current = null;
     setThinking(false);
     setBotError(false);
     setReviewPly(null);
     clearMarks(n => n + 1);
-    game.current.undo();
-    if (mode === "bot" && game.current.turn() === "b") game.current.undo();
-    end("");
+    const pop = () => {
+      const n=game.current.history().length;
+      game.current.undo();
+      if (clockHistory.current.length===n) {const prior=clockHistory.current.pop();if(prior)timeSet(prior);}
+      else clockHistory.current=[];
+    };
+    pop();
+    if (mode === "bot" && game.current.turn() === "b") pop();
+    if (!game.current.history().length) start(false);
+    clockAnchor.current=startedRef.current?performance.now():null;
+    drawOfferRef.current=null;setDrawOffer(null);
     render();
+  }
+  function handleDraw(action:"offer-draw"|"accept-draw"|"decline-draw") {
+    if(over || endedRef.current) return;
+    if(mode==="online") {
+      if(serverSession){void sendRemote(action);return;}
+      if(role==="guest"){conn.current?.send({type:action} satisfies Wire);return;}
+      if(action==="offer-draw"&&!drawOfferRef.current){drawOfferRef.current="w";setDrawOffer("w");}
+      else if(action!=="offer-draw"&&drawOfferRef.current==="b"){
+        if(action==="accept-draw")end("Partie nulle — accord mutuel");
+        drawOfferRef.current=null;setDrawOffer(null);
+      }
+      publish();
+    } else if(mode==="local")setConfirmDraw(true);
+  }
+  function downloadPgn() {
+    const url=URL.createObjectURL(new Blob([pgn+"\n"],{type:"application/x-chess-pgn;charset=utf-8"}));
+    const link=document.createElement("a");link.href=url;link.download="square-chess-"+new Date().toISOString().slice(0,10)+".pgn";link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   function resign() {
     setConfirmResign(false);
-    if (over) return;
+    if (over || endedRef.current || game.current.isGameOver()) return;
     if (mode === "online" && serverSession) { void sendRemote("resign"); return; }
+    if(!settleClock())return;
     if (mode === "online" && role === "guest") {
       conn.current?.send({ type: "resign" } satisfies Wire);
       return;
@@ -771,13 +887,8 @@ function App() {
     publish();
   }
   const status =
-    ended ||
-    (position.checkmate
-      ? (g.turn() === "w" ? "Les Noirs" : "Les Blancs") +
-        " gagnent — échec et mat"
-      : position.draw
-        ? "Partie nulle"
-        : mode === "online" && !connected
+    result ||
+    (mode === "online" && !connected
           ? serverSession ? (remotePhase === "waiting" ? "En attente de l’adversaire" : remotePhase === "error" ? "Salon inaccessible" : "Reconnexion…") : "En attente de connexion"
           : botError
             ? "Stockfish indisponible — réessayez"
@@ -797,9 +908,8 @@ function App() {
   function player(color: Color) {
     const white = color === "w",
       active = g.turn() === color && !over,
-      captures = shownMoves
-        .filter((m) => m.color === color && m.captured)
-        .map((m) => m.captured!);
+      captures = shownCaptures[color],
+      advantage = Math.max(0,white ? shownMaterial:-shownMaterial);
     return (
       <div className={"player " + (active ? "active" : "")}>
         <div className={"avatar " + color}>
@@ -817,14 +927,11 @@ function App() {
                   ? "Blancs"
                   : "Noirs"}
           </strong>
-          <div className="captured">
-            {captures.length ? (
-              captures.map((p, i) => (
-                <Piece key={i} type={p} color={white ? "b" : "w"} />
-              ))
-            ) : (
-              <span>{white ? "Blancs" : "Noirs"}</span>
-            )}
+          {(mode==="online" || (mode==="bot"&&!white))&&<div className="player-side-label">{white?"Blancs":"Noirs"}</div>}
+          <div className="captured mobile-captures">
+            {captures.map((p,i)=><Piece key={i} type={p} color={white?"b":"w"}/>)}
+            {advantage>0&&<strong className="material-plus">+{advantage}</strong>}
+            {!captures.length && !advantage && (mode==="online" || (mode==="bot"&&!white)) && <span>{white?"Blancs":"Noirs"}</span>}
           </div>
         </div>
         <div className={"clock " + (active ? "ticking" : "")}>
@@ -893,8 +1000,9 @@ function App() {
         <Setup
           mode={setupMode}
           minutes={setupMinutes}
+          increment={setupIncrement} setIncrement={setSetupIncrement}
           depth={setupDepth}
-          setMinutes={setSetupMinutes}
+          setMinutes={n=>{setSetupMinutes(n);if(!n)setSetupIncrement(0);}}
           setDepth={setSetupDepth}
           onStart={beginGame}
           onBack={goHome}
@@ -932,7 +1040,7 @@ function App() {
           <section className="game-area">
             <div className="game-titlebar">
               <h1>{mode === "bot" ? "Contre l’ordinateur" : mode === "local" ? "Deux joueurs" : "Multijoueur"}</h1>
-              <span>{minutes ? minutes + " min" : "Libre"}{mode === "bot" ? " · " + levelAt(depth).label : ""}</span>
+              <span>{minutes ? (increment ? minutes+" + "+increment : minutes+" min") : "Libre"}{mode === "bot" ? " · " + levelAt(depth).label : ""}</span>
             </div>
             {player(flip ? "w" : "b")}
             <div className="board-frame">
@@ -1019,6 +1127,36 @@ function App() {
             )}
           </section>
           <aside className="game-sidebar">
+            {over && <section className="panel result-card" aria-label="Résultat de la partie">
+              <span className="result-label">Partie terminée</span>
+              <h2>{result.split(" — ")[0]}</h2>
+              <p>{result.split(" — ")[1]??"Résultat définitif"}</p>
+              <div className="result-actions">
+                <button className="primary" onClick={replay}>{mode==="online"?"Nouveau salon":"Rejouer"}</button>
+                <button onClick={()=>setPgnPreview(true)} aria-label="Exporter la partie terminée">Exporter</button>
+              </div>
+              <button className="subtle" disabled={!moves.length} onClick={()=>navigateMove(0)}>Revoir la partie</button>
+            </section>}
+            <section className="panel position-card" aria-label="Informations de position">
+              <div className="panel-heading"><h2>Position</h2>{shownOpening&&<span>{shownOpening.code}</span>}</div>
+              <div className="opening-name" title={shownOpening?.name}>{shownOpening?.name??(shownMoves.length?"Ouverture non identifiée":"Position initiale")}</div>
+              <div className="material-rows" aria-label="Pièces capturées et avantage matériel">
+                {(["w","b"] as Color[]).map(color=>{
+                  const advantage=Math.max(0,color==="w"?shownMaterial:-shownMaterial);
+                  return <div className="material-row" key={color}>
+                    <span>{color==="w"?"Blancs":"Noirs"}</span>
+                    <div className="captured">{shownCaptures[color].length?shownCaptures[color].map((p,i)=><Piece key={i} type={p} color={color==="w"?"b":"w"}/>):<span>—</span>}</div>
+                    <strong className={advantage?"material-plus":"material-neutral"}>{advantage?("+"+advantage):"0"}</strong>
+                  </div>;
+                })}
+              </div>
+              {analysisAllowed && <div className="eval-panel">
+                <button className="subtle eval-toggle" aria-pressed={evalEnabled} onClick={()=>setEvalEnabled(!evalEnabled)}>{evalEnabled?"Masquer l’évaluation":"Évaluation Stockfish"}</button>
+                {evalEnabled&&<><div className="eval-caption"><span>Blancs</span><strong>{evaluation?evaluationLabel(evaluation):evalFailed?"Indisponible":"Analyse…"}</strong><span>Noirs</span></div>
+                  <div className="eval-meter" role="img" aria-label={evaluation?"Évaluation "+evaluationLabel(evaluation):"Évaluation en cours"}><span style={{width:(evaluation?evaluationPercent(evaluation):50)+"%"}}/></div>
+                </>}
+              </div>}
+            </section>
             {mode === "online" && (
               <section className="panel online-card">
                 <div className="panel-heading"><h2>Salon privé</h2><span className="beta-tag">{serverSession ? "Serveur" : "Direct · bêta"}</span></div>
@@ -1029,12 +1167,12 @@ function App() {
                     <div className="room-code">{room}</div>
                     <button className="primary" onClick={() => copy(invite())}>Copier le lien d’invitation</button>
                   </>}
-                  {serverSession && remotePhase === "active" && !over && <div className="draw-actions">
+                  {connected && (!serverSession || remotePhase==="active") && !over && <div className="draw-actions">
                     {drawOffer === myColor ? <span className="network-note">Proposition de nulle envoyée.</span>
                     : drawOffer ? <><span>Votre ami propose la nulle.</span><div className="confirm-actions">
-                      <button disabled={!connected || remoteBusy} onClick={() => void sendRemote("decline-draw")}>Refuser</button>
-                      <button disabled={!connected || remoteBusy} className="primary" onClick={() => void sendRemote("accept-draw")}>Accepter</button></div></>
-                    : <button disabled={!connected || remoteBusy} className="subtle" onClick={() => void sendRemote("offer-draw")}>Proposer la nulle</button>}
+                      <button disabled={!connected || remoteBusy} onClick={() => handleDraw("decline-draw")}>Refuser</button>
+                      <button disabled={!connected || remoteBusy} className="primary" onClick={() => handleDraw("accept-draw")}>Accepter</button></div></>
+                    : <button disabled={!connected || remoteBusy} className="subtle" onClick={() => handleDraw("offer-draw")}>Proposer la nulle</button>}
                   </div>}
                   {serverSession && remotePhase === "waiting" && role === "host" && <button disabled={remoteBusy} className="subtle" onClick={() => void sendRemote("cancel")}>Fermer le salon</button>}
                   {role && (serverSession ? over || remotePhase === "error" : !started || over || !connected) && <button className="subtle" onClick={leaveRoom}>Quitter le salon</button>}
@@ -1047,7 +1185,7 @@ function App() {
             <section className="panel history">
               <div className="panel-heading">
                 <h2>Historique</h2>
-                <span>{moves.length} coups</span>
+                <span>{moves.length} {moves.length===1?"coup":"coups"}</span>
               </div>
               <div className="move-heading">
                 <span>#</span>
@@ -1072,13 +1210,13 @@ function App() {
               </div>
               <div className="tools">
                 <button
-                  disabled={mode === "online" || !moves.length || viewing}
+                  disabled={!canUndo}
                   onClick={undo}
                   title="Annuler le dernier coup"
                 >
                   ↶ Annuler
                 </button>
-                <button onClick={() => copy(g.pgn())} disabled={!moves.length}>
+                <button onClick={() => setPgnPreview(true)} disabled={!moves.length && !over}>
                   PGN
                 </button>
                 <button
@@ -1089,7 +1227,8 @@ function App() {
                 </button>
               </div>
               {mode === "bot" && botError && !over && <button className="primary game-new" onClick={() => retryBot(n => n + 1)}>Réessayer Stockfish</button>}
-              {mode !== "online" && <button className="primary game-new" onClick={() => chooseMode(mode)}>Nouvelle partie</button>}
+              {mode==="local"&&!over&&<button className="subtle game-new draw-local" onClick={()=>setConfirmDraw(true)}>Proposer la nulle</button>}
+              {mode !== "online" && !over && <button className="primary game-new" onClick={() => chooseMode(mode)}>Nouvelle partie</button>}
             </section>
           </aside>
         </main>
@@ -1097,6 +1236,8 @@ function App() {
       {screen !== "game" && <footer>
         Square Chess <span>•</span> Échecs classiques
       </footer>}
+      {pgnPreview && <div className="modal" onClick={()=>setPgnPreview(false)}><div className="pgn-dialog" role="dialog" aria-modal="true" aria-label="Aperçu PGN" onClick={e=>e.stopPropagation()}><h2>Notation PGN</h2><textarea aria-label="Notation PGN" readOnly value={pgn} rows={10}/><div className="confirm-actions"><button onClick={()=>setPgnPreview(false)}>Fermer</button><button onClick={()=>copy(pgn)}>Copier</button><button className="primary" onClick={downloadPgn}>Télécharger .pgn</button></div></div></div>}
+      {confirmDraw && <div className="modal" onClick={()=>setConfirmDraw(false)}><div role="dialog" aria-modal="true" aria-label="Proposition de nulle" onClick={e=>e.stopPropagation()}><h2>Convenir d’une nulle ?</h2><p>Les deux joueurs doivent être d’accord.</p><div className="confirm-actions"><button onClick={()=>setConfirmDraw(false)}>Refuser</button><button className="primary" onClick={()=>{setConfirmDraw(false);if(!endedRef.current&&!game.current.isGameOver()&&settleClock())end("Partie nulle — accord mutuel");}}>Accepter</button></div></div></div>}
       {confirmResign && <div className="modal" onClick={() => setConfirmResign(false)}><div role="dialog" aria-modal="true" aria-label="Abandonner la partie" onClick={e => e.stopPropagation()}><h2>Abandonner la partie ?</h2><p>Ce choix met fin à la partie.</p><div className="confirm-actions"><button onClick={() => setConfirmResign(false)}>Continuer</button><button className="danger" onClick={resign}>Abandonner</button></div></div></div>}
       {confirmForget && <div className="modal" onClick={() => setConfirmForget(false)}><div role="dialog" aria-modal="true" aria-label="Oublier le salon" onClick={e=>e.stopPropagation()}><h2>Oublier le salon ?</h2><p>Vous perdrez l’accès à cette place sur cet appareil. Une partie déjà commencée continuera sur le serveur.</p><div className="confirm-actions"><button onClick={()=>setConfirmForget(false)}>Annuler</button><button className="danger" onClick={leaveRoom}>Oublier</button></div></div></div>}
       {notice && (

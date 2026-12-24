@@ -152,7 +152,8 @@ test("Stockfish maximum strength responds in the actual browser", async ({ page 
   await page.getByRole("button", { name: /Libre/ }).click();
   await page.getByRole("button", { name: /Commencer la partie/ }).click();
   await expect(page.getByText("Stockfish 19", { exact: true })).toBeVisible();
-  expect((await page.locator(".board").boundingBox())!.width).toBeGreaterThan(690);
+  expect((await page.locator(".board").boundingBox())!.width).toBeGreaterThan(610);
+  expect((await page.locator(".board-tools").boundingBox())!.y + (await page.locator(".board-tools").boundingBox())!.height).toBeLessThanOrEqual(900);
   await sq(page, "e2").click();
   await sq(page, "e4").click();
   await expect(page.locator(".panel-heading").filter({ hasText: "Historique" }))

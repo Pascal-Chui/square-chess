@@ -1,4 +1,5 @@
 import { levels } from "./stockfish";
+import { cadences, increments } from "./session";
 import { useState, type CSSProperties } from "react";
 import { Piece } from "./Piece";
 import {
@@ -175,7 +176,7 @@ export function Home({
           <PreviewBoard theme={theme} />
         </div>
         <div className="preview-caption">
-          <span>Votre échiquier</span>
+          <span>Aperçu d’une position</span>
           <span>{getBoard(theme).name}</span>
         </div>
       </section>
@@ -187,9 +188,18 @@ const modeTitles: Record<Mode, string> = {
   local: "Deux joueurs",
   online: "Multijoueur",
 };
+function Increment({increment,setIncrement}:{increment:number;setIncrement:(n:number)=>void}) {
+  return <div className="increment-field"><label>Incrément par coup</label>
+    <div className="increment-choices" aria-label="Incrément par coup">
+      {increments.map(t=><button key={t} aria-pressed={increment===t} aria-label={t + " seconde" + (t===1?"":"s") + " par coup"} className={increment===t?"chosen":""} onClick={()=>setIncrement(t)}>+{t}s</button>)}
+    </div>
+  </div>;
+}
 export function Setup({
   mode,
   minutes,
+  increment,
+  setIncrement,
   depth,
   setMinutes,
   setDepth,
@@ -204,6 +214,8 @@ export function Setup({
 }: {
   mode: Mode;
   minutes: number;
+  increment: number;
+  setIncrement: (n: number) => void;
   depth: number;
   setMinutes: (n: number) => void;
   setDepth: (n: number) => void;
@@ -258,7 +270,7 @@ export function Setup({
             <div className="setup-field">
               <h2>Cadence</h2>
               <div className="cadence-grid">
-                {[0, 3, 5, 10, 15, 30].map((t) => (
+                {cadences.map((t) => (
                   <button
                     key={t}
                     className={minutes === t ? "chosen" : ""}
@@ -270,6 +282,7 @@ export function Setup({
                   </button>
                 ))}
               </div>
+              {minutes > 0 && <Increment increment={increment} setIncrement={setIncrement} />}
             </div>
             <button className="primary start-button" onClick={onStart}>
               Commencer la partie <span>→</span>
@@ -280,7 +293,7 @@ export function Setup({
             <div className="setup-field">
               <h2>Créer une partie</h2>
               <div className="cadence-grid">
-                {[0, 3, 5, 10, 15, 30].map((t) => (
+                {cadences.map((t) => (
                   <button
                     key={t}
                     className={minutes === t ? "chosen" : ""}
@@ -292,6 +305,7 @@ export function Setup({
                   </button>
                 ))}
               </div>
+              {minutes > 0 && <Increment increment={increment} setIncrement={setIncrement} />}
               <button className="primary start-button" onClick={onHost} disabled={serverStatus === "checking"}>
                 Créer un salon privé
               </button>
