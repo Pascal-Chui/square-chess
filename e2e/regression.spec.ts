@@ -117,3 +117,30 @@ test("optional Stockfish analysis produces an actual normalized score",async({pa
   await expect(page.locator(".eval-caption strong")).toHaveText(/^[+−]\d+\.\d+$/, {timeout:15000});
   await expect(page.locator(".eval-meter span")).toBeVisible();
 });
+test("starting a new game asks before replacing a game in progress",async({page})=>{
+  await setup(page,/Deux joueurs/,/Libre/);
+  await move(page,"e2","e4");
+  await page.getByRole("button",{name:"Nouvelle partie",exact:true}).click();
+  await page.getByRole("button",{name:/Commencer la partie/}).click();
+  const dialog=page.getByRole("dialog",{name:"Remplacer la partie en cours"});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button",{name:"Garder ma partie"}).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button",{name:"Partie",exact:true}).click();
+  await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
+  await page.getByRole("button",{name:"Nouvelle partie",exact:true}).click();
+  await page.getByRole("button",{name:/Commencer la partie/}).click();
+  await page.getByRole("dialog",{name:"Remplacer la partie en cours"}).getByRole("button",{name:"Nouvelle partie"}).click();
+  await expect(sq(page,"e2").locator(".piece-slot")).toHaveCount(1);
+  await expect(page.getByText("0 coups",{exact:true})).toBeVisible();
+});
+test("a game that ends on screen shows its result over the board",async({page})=>{
+  await setup(page,/Deux joueurs/,/Libre/);
+  await move(page,"f2","f3");await move(page,"e7","e5");await move(page,"g2","g4");await move(page,"d8","h4");
+  const banner=page.getByRole("region",{name:"Fin de partie"});
+  await expect(banner).toBeVisible();
+  await expect(banner.getByRole("heading",{name:"Les Noirs gagnent"})).toBeVisible();
+  await banner.getByRole("button",{name:"Voir l’échiquier"}).click();
+  await expect(banner).toHaveCount(0);
+  await expect(page.getByRole("region",{name:"Résultat de la partie"})).toBeVisible();
+});

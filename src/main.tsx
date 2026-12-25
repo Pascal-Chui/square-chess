@@ -140,6 +140,8 @@ function App() {
     [confirmResign, setConfirmResign] = useState(false),
     [confirmForget, setConfirmForget] = useState(false),
     [confirmDraw, setConfirmDraw] = useState(false),
+    [confirmReplace, setConfirmReplace] = useState(false),
+    [resultSeen, setResultSeen] = useState(true),
     [pgnPreview, setPgnPreview] = useState(false),
     [evalEnabled, setEvalEnabled] = useState(false),
     [evaluation, setEvaluation] = useState<Evaluation | null>(null),
@@ -182,6 +184,7 @@ function App() {
     startedRef = useRef(started),
     botWorker = useRef<Worker | null>(null);
   const moveListRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
   const g = game.current;
   // Chess history and the legal position are recomputed only when a move changes them.
   const position = useMemo(
@@ -221,7 +224,7 @@ function App() {
         navigateMove(e.key === "Home" ? 0 : e.key === "End" ? moves.length : shownPly + (e.key === "ArrowLeft" ? -1 : 1));
       }
       if (e.key === "Escape") {
-        clearPremoves(); setDrawMode(false); clearMarks(n => n + 1); setPromo(null); setConfirmResign(false); setConfirmForget(false); setConfirmDraw(false); setPgnPreview(false);
+        clearPremoves(); setDrawMode(false); clearMarks(n => n + 1); setPromo(null); setConfirmResign(false); setConfirmForget(false); setConfirmDraw(false); setConfirmReplace(false); setPgnPreview(false);
       }
     };
     window.addEventListener("keydown", keys);
@@ -240,6 +243,17 @@ function App() {
   }, [shownPly, screen, moves.length, viewing]);
   const result = useMemo(() => outcome(game.current,ended), [rev,ended]);
   const over = position.gameOver || !!ended;
+  // A game that ends while it is on screen announces its result over the board,
+  // and the sidebar returns to the result card, which is otherwise out of view.
+  const wasOver = useRef(over);
+  useEffect(() => {
+    if (over && !wasOver.current && screen === "game") {
+      setResultSeen(false);
+      if (sidebarRef.current) sidebarRef.current.scrollTop = 0;
+    }
+    if (!over) setResultSeen(true);
+    wasOver.current = over;
+  }, [over, screen]);
   // An analysis worker is permitted only against the computer, in local play by
   // explicit opt-in, or after the online game is over. Never during live online play.
   const analysisAllowed = mode !== "online" || over;
@@ -278,7 +292,7 @@ function App() {
     // or modal on another page where it might be triggered by accident.
     if (route.screen !== "game") {clearPremoves(); setPromo(null);}
     if (route.screen === "home") {setReviewPly(null);setDrawMode(false);}
-    setConfirmDraw(false);setConfirmResign(false);setConfirmForget(false);setPgnPreview(false);setInstallHelp(false);
+    setConfirmDraw(false);setConfirmResign(false);setConfirmForget(false);setConfirmReplace(false);setPgnPreview(false);setInstallHelp(false);
   }
   function setScreen(next: Screen, newMode?: Mode, replace = false) {
     const former=routeRef.current;
@@ -542,7 +556,15 @@ function App() {
     setSetupMinutes(preference.minutes); setSetupIncrement(preference.increment); setSetupDepth(preference.depth);
     setScreen("setup",m);
   }
+  // A local game or a game against the computer that is under way is only replaced
+  // after an explicit confirmation. Online rooms are guarded by chooseMode.
+  const gameInProgress = hasGame && mode !== "online" && !over && moves.length > 0;
+  function requestStart() {
+    if (gameInProgress) { setConfirmReplace(true); return; }
+    beginGame();
+  }
   function beginGame() {
+    setConfirmReplace(false);
     disconnect();
     modeRef.current = setupMode;
     setMode(setupMode);
@@ -1178,7 +1200,7 @@ function App() {
           depth={setupDepth}
           setMinutes={n=>{setSetupMinutes(n);if(!n)setSetupIncrement(0);}}
           setDepth={setSetupDepth}
-          onStart={beginGame}
+          onStart={requestStart}
           onBack={()=>returnTo("home")}
           join={join}
           setJoin={setJoin}
@@ -1268,6 +1290,19 @@ function App() {
                   </div>
                 </div>
               )}
+              {over && !resultSeen && !viewing && !promo && (
+                <section className="result-banner" aria-label="Fin de partie">
+                  <div>
+                    <span className="result-label">Partie terminée</span>
+                    <h2>{result.split(" — ")[0]}</h2>
+                    <p>{result.split(" — ")[1] ?? "Résultat définitif"}</p>
+                    <div className="result-actions">
+                      <button className="primary" onClick={replay}>{mode==="online"?"Ouvrir un salon":"Nouvelle partie"}</button>
+                      <button onClick={() => setResultSeen(true)}>Voir l’échiquier</button>
+                    </div>
+                  </div>
+                </section>
+              )}
             </div>
             {player(flip ? "b" : "w")}
             <div className="game-status-row">
@@ -1311,7 +1346,7 @@ function App() {
               </div>
             )}
           </section>
-          <aside className="game-sidebar" aria-label="Informations et actions de la partie">
+          <aside ref={sidebarRef} className="game-sidebar" aria-label="Informations et actions de la partie">
             <div className="game-section-nav" role="group" aria-label="Accès rapide à la partie">
               {([
                 ...(over ? [["game-result","Résultat"]] : []),
@@ -1432,6 +1467,7 @@ function App() {
       )}
       {pgnPreview && <div className="modal" onClick={()=>setPgnPreview(false)}><div className="pgn-dialog" role="dialog" aria-modal="true" aria-label="Aperçu PGN" onClick={e=>e.stopPropagation()}><h2>Notation PGN</h2><textarea aria-label="Notation PGN" readOnly value={pgn} rows={10}/><div className="confirm-actions"><button onClick={()=>setPgnPreview(false)}>Fermer</button><button onClick={()=>copy(pgn)}>Copier</button><button className="primary" onClick={downloadPgn}>Télécharger .pgn</button></div></div></div>}
       {confirmDraw && <div className="modal" onClick={()=>setConfirmDraw(false)}><div role="dialog" aria-modal="true" aria-label="Proposition de nulle" onClick={e=>e.stopPropagation()}><h2>Convenir d’une nulle ?</h2><p>Les deux joueurs doivent être d’accord.</p><div className="confirm-actions"><button onClick={()=>setConfirmDraw(false)}>Refuser</button><button className="primary" onClick={()=>{setConfirmDraw(false);if(!endedRef.current&&!game.current.isGameOver()&&settleClock())end("Partie nulle — accord mutuel");}}>Accepter</button></div></div></div>}
+      {confirmReplace && <div className="modal" onClick={() => setConfirmReplace(false)}><div role="dialog" aria-modal="true" aria-label="Remplacer la partie en cours" onClick={e => e.stopPropagation()}><h2>Remplacer la partie en cours ?</h2><p>Votre partie {mode === "bot" ? "contre l’ordinateur" : "à deux joueurs"} n’est pas terminée. Une nouvelle partie l’effacera.</p><div className="confirm-actions"><button onClick={() => setConfirmReplace(false)}>Garder ma partie</button><button className="danger" onClick={beginGame}>Nouvelle partie</button></div></div></div>}
       {confirmResign && <div className="modal" onClick={() => setConfirmResign(false)}><div role="dialog" aria-modal="true" aria-label="Abandonner la partie" onClick={e => e.stopPropagation()}><h2>Abandonner la partie ?</h2><p>Ce choix met fin à la partie.</p><div className="confirm-actions"><button onClick={() => setConfirmResign(false)}>Continuer</button><button className="danger" onClick={resign}>Abandonner</button></div></div></div>}
       {confirmForget && <div className="modal" onClick={() => setConfirmForget(false)}><div role="dialog" aria-modal="true" aria-label="Oublier le salon" onClick={e=>e.stopPropagation()}><h2>Oublier le salon ?</h2><p>Vous perdrez l’accès à cette place sur cet appareil. Une partie déjà commencée continuera sur le serveur.</p><div className="confirm-actions"><button onClick={()=>setConfirmForget(false)}>Annuler</button><button className="danger" onClick={leaveRoom}>Oublier</button></div></div></div>}
       {notice && (
