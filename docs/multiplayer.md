@@ -39,7 +39,7 @@ GitHub Pages est un hébergement statique : il ne peut pas exécuter le serveur 
 2. Déployer la fonction `supabase/functions/square-chess/index.ts` et son module `core.mjs`. Les secrets projet sont injectés côté serveur. La fonction utilise le secret de salon individuel plutôt que les JWT de comptes Supabase : le réglage `verify_jwt = false` est volontaire pour les salons anonymes. Ne jamais désactiver les vérifications de place dans le protocole.
 3. Configurer le frontend en éditant `public/multiplayer-config.json` avec l'URL HTTPS exacte de la fonction, par exemple : `{"url":"https://VOTRE-PROJET.supabase.co/functions/v1/square-chess"}`. Cette URL est publique, sans clé. Pousser la modification ; GitHub Actions redéploie Pages.
 4. Vérifier un salon depuis deux appareils/réseaux distincts, un rechargement de page, une expiration du chronomètre et une coupure de réseau.
-5. Mesurer l'usage des invocations : la V0.5 interroge environ toutes les 0,9 s lorsqu'une partie est visible, 1,5 s en attente, 4 s en arrière-plan, avec un délai progressif en cas de panne. Pour une audience importante, remplacer le polling par WebSocket/Supabase Realtime et ajouter une limite de débit avant commercialisation.
+5. Mesurer l'usage des invocations : la V0.5.2 interroge environ toutes les 0,9 s lorsqu’une partie est visible (0,4 s si des premoves sont programmés), 1,5 s en attente, 4 s en arrière-plan, avec un délai progressif en cas de panne. Pour une audience importante, remplacer le polling par WebSocket/Supabase Realtime et ajouter une limite de débit avant commercialisation.
 
 Alternative CLI, une fois le projet dédié créé et le CLI Supabase connecté localement :
 

@@ -11,6 +11,7 @@ import { Chess, type Square, type Color, type PieceSymbol } from "chess.js";
 import Peer, { type DataConnection } from "peerjs";
 import "./style.css";
 import { Board } from "./Board";
+import { appendPremove, legalPremove, needsPromotion, plannedMove, premoveLimit, projectPremoves, type Premove, type Promotion } from "./premoves";
 import { Piece } from "./Piece";
 import { inkColors, type InkColor } from "./annotations";
 import { clockRuns, storedSession, type LocalSession, validCadence, setupPreference, saveSetupPreference } from "./session";
@@ -39,6 +40,10 @@ function setting(key: string, fallback = true) {
     return fallback;
   }
 }
+function savedPremoveLimit() {
+  try { return premoveLimit(Number(localStorage.getItem("square-premove-limit"))); }
+  catch { return premoveLimit(null); }
+}
 type Time = [number, number];
 type Wire =
   | { type: "hello" }
@@ -59,6 +64,7 @@ type Wire =
       promotion?: PieceSymbol;
       base: string;
     }
+  | { type: "move-rejected"; base: string }
   | { type: "resign" }
   | { type: "offer-draw" | "accept-draw" | "decline-draw" };
 const base = import.meta.env.BASE_URL;
@@ -69,6 +75,26 @@ function App() {
   const [serverEndpoint, setServerEndpoint] = useState<string | null>(null);
   const [remotePhase, setRemotePhase] = useState<"connecting"|"waiting"|"active"|"finished"|"error">("connecting");
   const [remoteBusy, setRemoteBusy] = useState(false);
+  // Direct guests also wait for the authoritative host response, otherwise
+  // rerenders could send several queued moves using the same base position.
+  const [directBusy, setDirectBusy] = useState(false);
+  const directPending = useRef<{ base: string; timer: number } | null>(null);
+  const [premoves, setPremoves] = useState<Premove[]>([]);
+  const premoveRef = useRef<Premove[]>([]);
+  const updatePremoves = useCallback((next: Premove[]) => {
+    premoveRef.current = next;
+    setPremoves(next);
+  }, []);
+  const clearPremoves = useCallback(() => {
+    if (premoveRef.current.length) updatePremoves([]);
+  }, [updatePremoves]);
+  function clearDirectPending() {
+    if (directPending.current) {
+      window.clearTimeout(directPending.current.timer);
+      directPending.current = null;
+      setDirectBusy(false);
+    }
+  }
   const [drawOffer, setDrawOffer] = useState<Color | null>(null);
   const remoteRef = useRef<RoomSession | null>(retainedRoom);
   const pendingAction = useRef(retainedRoom?.pending ?? null);
@@ -102,6 +128,8 @@ function App() {
     [showLast, setShowLast] = useState(() => setting("square-last")),
     [drawEnabled, setDrawEnabled] = useState(() => setting("square-draw")),
     [autoQueen, setAutoQueen] = useState(() => setting("square-auto-queen", false)),
+    [premovesEnabled, setPremovesEnabled] = useState(() => setting("square-premoves")),
+    [maxPremoves, setMaxPremoves] = useState(savedPremoveLimit),
     [drawMode, setDrawMode] = useState(false),
     [ink, setInk] = useState<InkColor>("gold"),
     [clearToken, clearMarks] = useState(0),
@@ -125,7 +153,7 @@ function App() {
     [thinking, setThinking] = useState(false),
     [botError, setBotError] = useState(false),
     [botAttempt, retryBot] = useState(0),
-    [promo, setPromo] = useState<{ from: Square; to: Square } | null>(null),
+    [promo, setPromo] = useState<{ from: Square; to: Square; premove?: boolean } | null>(null),
     [notice, setNotice] = useState(""),
     [onlineStatus, setOnlineStatus] = useState(retainedRoom ? "Reconnexion au salon…" : ""),
     [room, setRoom] = useState(retainedRoom?.code ?? ""),
@@ -179,7 +207,8 @@ function App() {
     const clamped = Math.max(0, Math.min(ply, moves.length));
     setReviewPly(clamped === moves.length ? null : clamped);
     setPromo(null);
-  }, [moves.length]);
+    if (clamped < moves.length) clearPremoves();
+  }, [moves.length, clearPremoves]);
   useEffect(() => {
     if (screen !== "game") return;
     const keys = (e: KeyboardEvent) => {
@@ -189,12 +218,12 @@ function App() {
         navigateMove(e.key === "Home" ? 0 : e.key === "End" ? moves.length : shownPly + (e.key === "ArrowLeft" ? -1 : 1));
       }
       if (e.key === "Escape") {
-        setDrawMode(false); clearMarks(n => n + 1); setPromo(null); setConfirmResign(false); setConfirmForget(false); setConfirmDraw(false); setPgnPreview(false);
+        clearPremoves(); setDrawMode(false); clearMarks(n => n + 1); setPromo(null); setConfirmResign(false); setConfirmForget(false); setConfirmDraw(false); setPgnPreview(false);
       }
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [screen, shownPly, moves.length, navigateMove]);
+  }, [screen, shownPly, moves.length, navigateMove, clearPremoves]);
   useLayoutEffect(() => {
     const list = moveListRef.current;
     if (!list) return;
@@ -214,12 +243,19 @@ function App() {
   const canUndo = undoAllowed(game.current,ended,mode,viewing);
   const pgn = useMemo(() => exportPgn(game.current,ended), [rev,ended]);
   const myColor = mode === "online" ? (role === "guest" ? "b" : "w") : "w";
-  const canPlay =
-    screen === "game" &&
-    !over && !viewing &&
-    (mode === "local" ||
-      (mode === "bot" && g.turn() === "w" && !thinking) ||
-      (mode === "online" && connected && (!serverSession || (remotePhase === "active" && !remoteBusy)) && g.turn() === myColor));
+  const liveBoard = screen === "game" && !over && !viewing;
+  const onlineReady = connected && (serverSession ? remotePhase === "active" && !remoteBusy : !directBusy);
+  const canPlay = liveBoard && (mode === "local" ||
+    (mode === "bot" && g.turn() === "w" && !thinking) ||
+    (mode === "online" && onlineReady && g.turn() === myColor));
+  const canPremove = premovesEnabled && liveBoard && g.turn() !== myColor &&
+    (mode === "bot" && !botError || mode === "online" && onlineReady);
+  // Queues are intentionally private and ephemeral. Never resume them after a
+  // disconnect, review/menu navigation, game replacement or a terminal state.
+  useEffect(() => {
+    if (!premovesEnabled || !liveBoard || mode === "local" ||
+        (mode === "online" && !connected) || (mode === "bot" && botError)) clearPremoves();
+  }, [premovesEnabled, liveBoard, mode, connected, botError, clearPremoves]);
   function render() {
     refresh((x) => x + 1);
     setPromo(null);
@@ -243,6 +279,7 @@ function App() {
     setClock(v);
   }
   function end(v: string) {
+    if (v) clearPremoves();
     endedRef.current = v;
     setEnded(v);
   }
@@ -278,7 +315,7 @@ function App() {
       if (!writeRoom({...session, pending:null, minutes:data.minutes, increment:data.increment ?? 0}))
         setNotice("Impossible d’enregistrer le salon sur cet appareil.");
     }
-    if (data.status === "finished") remoteStopped.current = true;
+    if (data.status === "finished") { clearPremoves(); remoteStopped.current = true; }
   }
   useEffect(() => {
     if (!serverSession || serverEndpoint === null) return;
@@ -299,10 +336,10 @@ function App() {
         const data = await roomRequest(session,action,{minutes:session.minutes,increment:session.increment ?? 0});
         if (disposed || remoteRef.current !== session) return;
         acceptRemote(session,data);
-        delay = document.hidden ? 4000 : data.status === "waiting" ? 1500 : 900;
+        delay = document.hidden ? 4000 : data.status === "waiting" ? 1500 : premoveRef.current.length ? 400 : 900;
       } catch (e) {
         if (disposed || remoteRef.current !== session) return;
-        connectedRef.current = false; setConnected(false);
+        clearPremoves(); connectedRef.current = false; setConnected(false);
         if (e instanceof RoomError && ["missing","access","full","taken","credentials","cadence"].includes(e.code)) {
           setRemotePhase("error"); setOnlineStatus(e.message); remoteStopped.current = true;
         } else {
@@ -343,6 +380,11 @@ function App() {
       if (remoteRef.current === session) acceptRemote(session,result);
     } catch (e) {
       if (remoteRef.current !== session) return;
+      if (action === "move") {
+        // The write may have succeeded remotely before the response was lost.
+        // Never retry a speculative move or submit another until we resync.
+        clearPremoves(); connectedRef.current = false; setConnected(false);
+      }
       setNotice(e instanceof RoomError ? e.message : "Connexion interrompue. Synchronisation en cours.");
     } finally {
       if (remoteRef.current === session) {
@@ -366,6 +408,7 @@ function App() {
     }
   }
   function reset(next = minutesRef.current) {
+    clearPremoves(); clearDirectPending();
     botWorker.current?.terminate();
     botWorker.current = null;
     setThinking(false);
@@ -384,6 +427,7 @@ function App() {
     publish();
   }
   function disconnect() {
+    clearPremoves(); clearDirectPending();
     remoteRef.current = null; remoteSnapshot.current = null; pendingAction.current = null;
     remoteWriting.current = false; remoteStopped.current = false;
     clearRoom(); setServerSession(null); setRemoteBusy(false); drawOfferRef.current=null; setDrawOffer(null); setRemotePhase("connecting");
@@ -423,6 +467,7 @@ function App() {
       setScreen("game");
       return;
     }
+    clearPremoves(); setPromo(null);
     const preference = setupPreference(m);
     setSetupMinutes(preference.minutes); setSetupIncrement(preference.increment); setSetupDepth(preference.depth);
     setSetupMode(m);
@@ -451,10 +496,12 @@ function App() {
   }
   function openAppearance() {
     if (screen === "appearance") return;
+    clearPremoves(); setPromo(null);
     setAppearanceReturn(screen);
     setScreen("appearance");
   }
   function goHome() {
+    clearPremoves();
     setScreen("home");
     setPromo(null);
     setReviewPly(null);
@@ -470,8 +517,10 @@ function App() {
       localStorage.setItem("square-last", String(showLast));
       localStorage.setItem("square-draw", String(drawEnabled));
       localStorage.setItem("square-auto-queen", String(autoQueen));
+      localStorage.setItem("square-premoves", String(premovesEnabled));
+      localStorage.setItem("square-premove-limit", String(maxPremoves));
     } catch {}
-  }, [theme, pieceSet, showHints, animate, showCoordinates, showLast, drawEnabled, autoQueen]);
+  }, [theme, pieceSet, showHints, animate, showCoordinates, showLast, drawEnabled, autoQueen, premovesEnabled, maxPremoves]);
   function settleClock() {
     if (clockAnchor.current === null || endedRef.current || game.current.isGameOver() || !minutesRef.current || remoteRef.current) return !endedRef.current;
     const now=performance.now(),i=game.current.turn()==="w"?0:1;
@@ -495,6 +544,7 @@ function App() {
       }
       if (drawOfferRef.current && drawOfferRef.current!==move.color) { drawOfferRef.current=null;setDrawOffer(null); }
       start(true);
+      if (game.current.isGameOver()) clearPremoves();
       render();
       publish();
       return true;
@@ -503,31 +553,70 @@ function App() {
     }
   }
   function makeMove(from: Square, to: Square, promotion?: PieceSymbol) {
-    if (!canPlay) return false;
+    const current = game.current;
+    if (!canPlay || endedRef.current || current.isGameOver() ||
+        (mode !== "local" && current.turn() !== myColor) ||
+        !current.moves({ square: from, verbose: true }).some(m => m.to === to && m.promotion === promotion)) return false;
+    if (mode === "online" && !connectedRef.current) return false;
     if (mode === "online" && serverSession) {
+      if (remoteWriting.current || !remoteSnapshot.current || remoteSnapshot.current.state.fen !== current.fen()) return false;
       void sendRemote("move",{from,to,promotion});
       setPromo(null);
       return true;
     }
     if (mode === "online" && role === "guest") {
-      conn.current?.send({
-        type: "move",
-        from,
-        to,
-        promotion,
-        base: g.fen(),
-      } satisfies Wire);
+      const connection = conn.current;
+      if (!connection?.open || directPending.current) return false;
+      const pending = { base: current.fen(), timer: 0 };
+      pending.timer = window.setTimeout(() => {
+        if (directPending.current !== pending) return;
+        clearDirectPending(); clearPremoves();
+        setNotice("Coup non confirmé · synchronisation du salon.");
+        if (connection.open) connection.send({type:"hello"} satisfies Wire);
+      }, 8000);
+      directPending.current = pending;
+      setDirectBusy(true);
+      try { connection.send({ type:"move", from, to, promotion, base:pending.base } satisfies Wire); }
+      catch { clearDirectPending(); clearPremoves(); return false; }
       setPromo(null);
       return true;
     }
     return apply(from, to, promotion);
   }
+  function queuePremove(from: Square, to: Square, promotion?: Promotion) {
+    if (!canPremove || endedRef.current || game.current.turn() === myColor || game.current.isGameOver()) return false;
+    if (premoveRef.current.length >= maxPremoves) {
+      setNotice("File de premoves pleine (" + maxPremoves + ")."); return false;
+    }
+    const projection = projectPremoves(game.current, myColor, premoveRef.current);
+    const move = projection && plannedMove(projection, myColor, from, to, promotion);
+    if (!move) return false;
+    const next = appendPremove(premoveRef.current, move, maxPremoves);
+    if (!next) return false;
+    updatePremoves(next);
+    if (next.length === 1 && serverSession) remoteSyncNow.current();
+    setPromo(null);
+    return true;
+  }
   function tryMove(from: Square, to: Square) {
-    const candidates = g
-      .moves({ square: from, verbose: true })
-      .filter((m) => m.to === to);
+    if (canPremove) {
+      if (premoveRef.current.length >= maxPremoves) {
+        setNotice("File de premoves pleine (" + maxPremoves + ")."); return false;
+      }
+      const projection = projectPremoves(game.current, myColor, premoveRef.current);
+      const piece = projection?.get(from);
+      if (!piece || piece.color !== myColor) return false;
+      if (needsPromotion(piece, to)) {
+        if (!plannedMove(projection!, myColor, from, to, "q")) return false;
+        if (autoQueen) return queuePremove(from, to, "q");
+        setPromo({ from, to, premove:true }); return true;
+      }
+      return queuePremove(from, to);
+    }
+    if (premoveRef.current.length) return false; // Automatic head has priority.
+    const candidates = game.current.moves({ square: from, verbose: true }).filter(m => m.to === to);
     if (!canPlay || !candidates.length) return false;
-    if (candidates.some((m) => m.promotion)) {
+    if (candidates.some(m => m.promotion)) {
       if (autoQueen) return makeMove(from, to, "q");
       setPromo({ from, to });
       return true;
@@ -574,15 +663,17 @@ function App() {
       const d = raw as Wire;
       const host = roleRef.current === "host";
       if (host && d.type === "hello") publish();
-      else if (
-        host &&
-        d.type === "move" &&
-        game.current.turn() === "b" &&
-        !game.current.isGameOver() &&
-        !endedRef.current &&
-        d.base === game.current.fen()
-      ) {
-        if (!apply(d.from, d.to, d.promotion)) publish();
+      else if (host && d.type === "move") {
+        if (game.current.turn() !== "b" || game.current.isGameOver() ||
+            endedRef.current || d.base !== game.current.fen() || !apply(d.from,d.to,d.promotion)) {
+          c.send({type:"move-rejected",base:d.base} satisfies Wire);
+          publish();
+        }
+      } else if (!host && d.type === "move-rejected") {
+        if (directPending.current?.base === d.base) {
+          clearDirectPending(); clearPremoves();
+          setNotice("Coup refusé · premoves annulés.");
+        }
       } else if (
         host &&
         d.type === "resign" &&
@@ -610,6 +701,7 @@ function App() {
             if (d.pgn) ng.loadPgn(d.pgn);
             if (ng.fen() !== d.fen) return;
             game.current = ng;
+            clearDirectPending();
             start(ng.history().length > 0);
           }
           timeSet(d.clock);
@@ -619,6 +711,7 @@ function App() {
           const offer=d.drawOffer==="w"||d.drawOffer==="b"?d.drawOffer:null;
           drawOfferRef.current=offer;setDrawOffer(offer);
           end(d.ended || "");
+          if (d.ended || game.current.isGameOver()) { clearDirectPending(); clearPremoves(); }
           if (changed) render();
         } catch {
           setOnlineStatus("Synchronisation impossible");
@@ -628,6 +721,7 @@ function App() {
     c.on("close", () => {
       window.clearTimeout(timeout);
       if (conn.current !== c) return;
+      clearDirectPending(); clearPremoves();
       connectedRef.current = false;
       setConnected(false);
       setOnlineStatus(roleRef.current === "host" && startedRef.current ? "Ami déconnecté · chronomètre actif" : "Ami déconnecté");
@@ -639,6 +733,7 @@ function App() {
       conn.current = null;
       c.close();
       setOnlineStatus("Connexion interrompue");
+      clearDirectPending(); clearPremoves();
       connectedRef.current = false;
       setConnected(false);
     });
@@ -804,6 +899,20 @@ function App() {
     worker.postMessage("uci");
     return cleanup;
   }, [rev, mode, depth, over, screen, botAttempt]);
+  useEffect(() => {
+    const head = premoveRef.current[0];
+    if (!head || !premovesEnabled || !canPlay || mode === "local" || promo) return;
+    if (endedRef.current || game.current.isGameOver() || game.current.turn() !== myColor) return;
+    if (!legalPremove(game.current, myColor, head)) {
+      clearPremoves();
+      setNotice("Premove illégal · file annulée.");
+      return;
+    }
+    // Consume before dispatch. The real move follows the exact same clock,
+    // history, Stockfish or server path as a manual move.
+    updatePremoves(premoveRef.current.slice(1));
+    if (!makeMove(head.from, head.to, head.promotion)) clearPremoves();
+  }, [fen, canPlay, premoves.length, premovesEnabled, mode, myColor, promo]);
   useEffect(()=>{
     setEvaluation(null);setEvalFailed(false);
     if(!evalEnabled||!analysisAllowed||screen!=="game"||thinking||(mode==="bot"&&!over&&!viewing&&g.turn()==="b"))return;
@@ -833,6 +942,7 @@ function App() {
   function undo() {
     // Guard the live model as well as the disabled button—finished games must never mutate.
     if (!undoAllowed(game.current,endedRef.current,modeRef.current,viewing) || !settleClock()) return;
+    clearPremoves();
     botWorker.current?.terminate();
     botWorker.current = null;
     setThinking(false);
@@ -855,6 +965,7 @@ function App() {
   function handleDraw(action:"offer-draw"|"accept-draw"|"decline-draw") {
     if(over || endedRef.current) return;
     if(mode==="online") {
+      if(action === "accept-draw") clearPremoves();
       if(serverSession){void sendRemote(action);return;}
       if(role==="guest"){conn.current?.send({type:action} satisfies Wire);return;}
       if(action==="offer-draw"&&!drawOfferRef.current){drawOfferRef.current="w";setDrawOffer("w");}
@@ -873,6 +984,7 @@ function App() {
   function resign() {
     setConfirmResign(false);
     if (over || endedRef.current || game.current.isGameOver()) return;
+    clearPremoves();
     if (mode === "online" && serverSession) { void sendRemote("resign"); return; }
     if(!settleClock())return;
     if (mode === "online" && role === "guest") {
@@ -1028,6 +1140,8 @@ function App() {
           showLast={showLast} setShowLast={setShowLast}
           drawEnabled={drawEnabled} setDrawEnabled={v => {setDrawEnabled(v); if (!v) setDrawMode(false);}}
           autoQueen={autoQueen} setAutoQueen={setAutoQueen}
+          premovesEnabled={premovesEnabled} setPremovesEnabled={v => {setPremovesEnabled(v); if (!v) clearPremoves();}}
+          maxPremoves={maxPremoves} setMaxPremoves={v => {setMaxPremoves(v); updatePremoves(premoveRef.current.slice(0,v));}}
           onBack={() =>
             setScreen(
               appearanceReturn === "appearance" ? "home" : appearanceReturn,
@@ -1046,7 +1160,9 @@ function App() {
             <div className="board-frame">
               <Board
                 fen={shownFen}
-                canPlay={canPlay && !promo}
+                canPlay={canPlay && !promo && !premoves.length}
+                premoveColor={canPremove ? myColor : undefined}
+                premoves={premoves}
                 flip={flip}
                 last={shownLast}
                 showHints={showHints}
@@ -1062,7 +1178,7 @@ function App() {
               {promo && (
                 <div className="promotion">
                   <div>
-                    <strong>Promouvoir le pion</strong>
+                    <strong>{promo.premove ? "Promotion du premove" : "Promouvoir le pion"}</strong>
                     <div className="choices">
                       {(["q", "r", "b", "n"] as PieceSymbol[]).map((p) => (
                         <button
@@ -1078,9 +1194,11 @@ function App() {
                               } as Record<string, string>
                             )[p]
                           }
-                          onClick={() => makeMove(promo.from, promo.to, p)}
+                          onClick={() => promo.premove
+                            ? queuePremove(promo.from, promo.to, p as Promotion)
+                            : makeMove(promo.from, promo.to, p)}
                         >
-                          <Piece color={g.turn()} type={p} />
+                          <Piece color={promo.premove ? myColor : g.turn()} type={p} />
                         </button>
                       ))}
                     </div>
@@ -1097,6 +1215,13 @@ function App() {
                 <span className={over ? "dot ended" : "dot"} />
                 {viewing ? `Coup ${shownPly} / ${moves.length}` : status}
               </div>
+              {premoves.length > 0 && !viewing && <div className="premove-actions" aria-label="File de premoves">
+                <span className="premove-count" role="status" aria-label={premoves.length + " premoves programmés"} title={premoves.map((m,i) => (i+1)+". "+m.from+"–"+m.to+(m.promotion ? "="+m.promotion.toUpperCase() : "")).join("\n")}>
+                  {premoves.length}/{maxPremoves} <span>premoves</span>
+                </span>
+                <button aria-label="Retirer le dernier premove" title="Retirer le dernier premove" onClick={() => {updatePremoves(premoveRef.current.slice(0,-1));setPromo(null);}}>↶</button>
+                <button aria-label="Vider les premoves" title="Vider les premoves (Échap)" onClick={() => {clearPremoves();setPromo(null);}}>×</button>
+              </div>}
               {viewing && <button className="live-button" onClick={() => navigateMove(moves.length)}>Revenir au direct</button>}
             </div>
             <div className="board-tools" aria-label="Outils de l’échiquier">

@@ -350,6 +350,7 @@ export function Appearance({
   animate,
   setAnimate,
   showCoordinates, setShowCoordinates, showLast, setShowLast, drawEnabled, setDrawEnabled, autoQueen, setAutoQueen,
+  premovesEnabled, setPremovesEnabled, maxPremoves, setMaxPremoves,
   onBack,
 }: {
   theme: BoardTheme;
@@ -364,6 +365,8 @@ export function Appearance({
   showLast: boolean; setShowLast: (v: boolean) => void;
   drawEnabled: boolean; setDrawEnabled: (v: boolean) => void;
   autoQueen: boolean; setAutoQueen: (v: boolean) => void;
+  premovesEnabled: boolean; setPremovesEnabled: (v: boolean) => void;
+  maxPremoves: number; setMaxPremoves: (v: number) => void;
   onBack: () => void;
 }) {
   const [tab, setTab] = useState<"appearance" | "game">("appearance");
@@ -442,7 +445,12 @@ export function Appearance({
           <label><span>Surligner le dernier coup</span><input type="checkbox" checked={showLast} onChange={e => setShowLast(e.target.checked)} /></label>
           <label><span>Flèches et annotations</span><input type="checkbox" checked={drawEnabled} onChange={e => setDrawEnabled(e.target.checked)} /></label>
           <label><span>Promotion automatique en dame</span><input type="checkbox" checked={autoQueen} onChange={e => setAutoQueen(e.target.checked)} /></label>
+          <label><span>Activer les premoves</span><input type="checkbox" checked={premovesEnabled} onChange={e => setPremovesEnabled(e.target.checked)} /></label>
+          <label><span>Nombre maximal de premoves</span><select className="premove-select" value={maxPremoves} disabled={!premovesEnabled} onChange={e => setMaxPremoves(Number(e.target.value))}>
+            {Array.from({length:10}, (_,i) => <option key={i+1} value={i+1}>{i+1}</option>)}
+          </select></label>
         </div>
+        <p className="engine-note">Prévoyez vos coups pendant le tour adverse. Seuls les coups légaux seront joués, dans l’ordre. Échap ou × vide la file.</p>
         <p className="engine-note">Sur ordinateur : clic droit pour marquer une case, clic droit et glissement pour tracer. Sur mobile : utilisez Tracer sous l’échiquier. Les marques sont privées.</p>
         </>}
         <button className="primary start-button" onClick={onBack}>

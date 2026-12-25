@@ -10,6 +10,7 @@ import {
 import { Chess, type Square, type PieceSymbol, type Color } from "chess.js";
 import { Piece, names } from "./Piece";
 import { arrowGeometry, inkColors, point, toggleMark, type Mark, type InkColor } from "./annotations";
+import { canPlan, projectPremoves, type Premove } from "./premoves";
 const files = "abcdefgh";
 
 export function squareAt(
@@ -36,6 +37,8 @@ type Gesture = {
 type Props = {
   fen: string;
   canPlay: boolean;
+  premoveColor?: Color;
+  premoves: readonly Premove[];
   flip: boolean;
   last?: { from: Square; to: Square };
   showHints: boolean;
@@ -51,6 +54,7 @@ type Props = {
 export const Board = memo(function Board({
   fen,
   canPlay,
+  premoveColor, premoves,
   flip,
   last,
   showHints,
@@ -60,6 +64,10 @@ export const Board = memo(function Board({
 }: Props) {
   const chess = useMemo(() => new Chess(fen), [fen]);
   const inCheck = chess.isCheck();
+  const projection = useMemo(() => premoveColor
+    ? projectPremoves(chess, premoveColor, premoves) : null, [chess, premoveColor, premoves]);
+  const interactive = canPlay || !!projection;
+  const displayedPiece = (s: Square) => projection ? projection.get(s) : chess.get(s);
   const [marks, setMarks] = useState<Mark[]>([]);
   const [draft, setDraft] = useState<Mark | null>(null);
   const [anchor, setAnchor] = useState<Square | null>(null);
@@ -113,7 +121,7 @@ export const Board = memo(function Board({
     setDragging(null);
     setDraft(null);
     setDrawAnchor(null);
-  }, [fen, canPlay, flip, drawMode]);
+  }, [fen, canPlay, premoveColor, premoves, flip, drawMode]);
   useLayoutEffect(() => {
     setMarks([]);
     setDraft(null);
@@ -130,18 +138,19 @@ export const Board = memo(function Board({
     else setDrawAnchor(s);
   }
   function movable(s: Square) {
-    return canPlay && chess.get(s)?.color === chess.turn();
+    return canPlay ? chess.get(s)?.color === chess.turn() : !!projection && projection.get(s)?.color === premoveColor;
   }
   function attempt(from: Square, to: Square) {
-    if (!canPlay || from === to) return false;
-    if (!chess.moves({ square: from, verbose: true }).some((m) => m.to === to))
-      return false;
+    if (!interactive || from === to) return false;
+    if (canPlay) {
+      if (!chess.moves({ square: from, verbose: true }).some((m) => m.to === to)) return false;
+    } else if (!projection || !premoveColor || !canPlan(projection, premoveColor, from, to)) return false;
     const accepted = onMove(from, to);
     if (accepted) select(null);
     return accepted;
   }
   function tap(s: Square) {
-    if (!canPlay) return;
+    if (!interactive) return;
     const from = selectedRef.current;
     if (from && attempt(from, s)) return;
     if (movable(s)) select(s === from ? null : s);
@@ -159,7 +168,7 @@ export const Board = memo(function Board({
   }, [dragging]);
   function pointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     const annotation = drawEnabled && (e.button === 2 || (drawMode && e.button === 0));
-    if (!e.isPrimary || gesture.current || (!annotation && (!canPlay || e.button !== 0 || drawMode))) return;
+    if (!e.isPrimary || gesture.current || (!annotation && (!interactive || e.button !== 0 || drawMode))) return;
     const b = boardRef.current!;
     const s = squareAt(e.clientX, e.clientY, b.getBoundingClientRect(), flip);
     if (!s) return;
@@ -186,7 +195,7 @@ export const Board = memo(function Board({
     if (!a.canDrag) return;
     latestPoint.current = { x: e.clientX, y: e.clientY };
     if (!a.drag && moved) {
-      const p = chess.get(a.origin);
+      const p = displayedPiece(a.origin);
       if (!p) return;
       a.drag = true;
       select(a.origin);
@@ -212,7 +221,7 @@ export const Board = memo(function Board({
     }
     if (a.drag) {
       if (to) {
-        pendingDrag.current = { from: a.origin, to };
+        if (canPlay) pendingDrag.current = { from: a.origin, to };
         if (!attempt(a.origin, to)) pendingDrag.current = null;
       }
     } else if (to === a.origin) tap(to);
@@ -239,7 +248,7 @@ export const Board = memo(function Board({
     );
   }
   function movementStyle(s: Square): CSSProperties | undefined {
-    if (!last || s !== last.to || !animate || noAnimation.current) return;
+    if (!last || s !== last.to || !animate || noAnimation.current || (projection && premoves.length)) return;
     const x =
       (files.indexOf(last.from[0]) - files.indexOf(last.to[0])) *
       (flip ? -100 : 100);
@@ -264,7 +273,11 @@ export const Board = memo(function Board({
           rank = flip ? r + 1 : 8 - r,
           letter = files[flip ? 7 - c : c],
           s = (letter + rank) as Square,
-          p = chess.get(s),
+          p = displayedPiece(s),
+          actual = chess.get(s),
+          planned = !!projection && (p?.type !== actual?.type || p?.color !== actual?.color),
+          origins = premoveColor ? premoves.filter(m => m.from === s) : [],
+          destinations = premoveColor ? premoves.flatMap((m, i) => m.to === s ? [i + 1] : []) : [],
           hint = legalTargets.get(s),
           moveStyle = movementStyle(s);
         return (
@@ -275,7 +288,9 @@ export const Board = memo(function Board({
             aria-label={
               s +
               (p ? " " + names[p.type] : "") +
-              (hint ? " déplacement possible" : "")
+              (hint ? " déplacement possible" : "") +
+              (planned && p ? " projeté" : "") +
+              (destinations.length ? " · premoves " + destinations.join(", ") : "")
             }
             aria-pressed={selected === s}
             className={[
@@ -283,10 +298,12 @@ export const Board = memo(function Board({
               (r + c) % 2 ? "dark" : "light",
               selected === s ? "selected" : "",
               highlightLast && last && (last.from === s || last.to === s) ? "last" : "",
-              inCheck && p?.type === "k" && p.color === chess.turn()
+              inCheck && actual?.type === "k" && actual.color === chess.turn()
                 ? "check"
                 : "",
               movable(s) ? "movable" : "",
+              origins.length ? "premove-origin" : "",
+              destinations.length ? "premove-destination" : "",
             ].join(" ")}
             onClick={(e) => {
               if (e.detail === 0) { if (drawMode && drawEnabled) drawingTap(s); else tap(s); }
@@ -303,13 +320,15 @@ export const Board = memo(function Board({
                 className={
                   "piece-slot " +
                   (dragging?.square === s ? "piece-hidden" : "") +
-                  (moveStyle ? " piece-arrival" : "")
+                  (moveStyle ? " piece-arrival" : "") +
+                  (planned ? " premove-piece" : "")
                 }
                 style={moveStyle}
               >
                 <Piece color={p.color} type={p.type} />
               </span>
             )}
+            {destinations.length > 0 && <span className="premove-order" aria-hidden="true">{destinations.join("·")}</span>}
             {showHints && hint && (
               <span className={hint.captured ? "capture-hint" : "hint"} />
             )}

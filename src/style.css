@@ -1848,3 +1848,38 @@ footer {
 }
 @media (min-width:701px) { .cadence-grid { grid-template-columns:repeat(7,minmax(0,1fr)); } }
 @media (max-width:700px) { .cadence-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+
+/* V0.5.2 — speculative pieces and numbered, dashed violet destination marks
+   stay distinct from real gold moves and the three annotation colours. */
+.square.premove-origin::before, .square.premove-destination::before {
+  content: ""; position: absolute; inset: 3px; pointer-events: none; z-index: 2;
+  border: 2px dashed #ad84ff; border-radius: 4px;
+}
+.square.premove-destination::before {
+  background: #8655d62b; border-color: #b99aff;
+}
+.square .premove-piece { opacity: .68; }
+.square .premove-piece.piece-hidden { opacity: .18; }
+.premove-order {
+  position: absolute; top: 3px; right: 3px; z-index: 4; pointer-events: none;
+  color: #fff; background: #573b88; border: 1px solid #dfcaff;
+  border-radius: 5px; padding: 1px 4px; max-width: calc(100% - 6px);
+  font-size: clamp(9px, 1.4vw, 13px); line-height: 1.2; font-weight: 700;
+  overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.premove-actions { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.premove-count { color: #d6c0ff; font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.premove-actions button {
+  display: grid; place-items: center; min-width: 29px; min-height: 29px;
+  padding: 0 5px; border: 1px solid #a78bfa50; border-radius: 6px;
+  color: #dccbff; background: #242137; font-size: 18px; line-height: 1;
+}
+.premove-actions button:hover { border-color: #b99aff; background: #32294e; }
+.premove-select { border: 1px solid var(--border); background: #101923; color: #edf0f1; padding: 6px 9px; border-radius: 6px; font: inherit; }
+.premove-select:disabled { opacity: .5; }
+@media (max-width: 700px) {
+  .premove-actions button { min-width: 34px; min-height: 34px; }
+  .premove-count { font-size: 10px; }
+  .premove-order { font-size: 10px; padding: 1px 2px; top: 2px; right: 2px; }
+}
+@media (max-width: 345px) { .premove-count span { display: none; } }
