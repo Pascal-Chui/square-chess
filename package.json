@@ -1,6 +1,6 @@
 {
   "name": "square-chess",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Jeu d’échecs 2D original et installable",
   "scripts": {
     "test": "node --test tests/*.test.mjs",

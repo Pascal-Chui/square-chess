@@ -2,11 +2,11 @@
 
 Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivoire, onyx et or.
 
-**Version 0.5.2** · [Jouer](https://pascal-chui.github.io/square-chess/)
+**Version 0.5.3** · [Jouer](https://pascal-chui.github.io/square-chess/)
 
 ## Fonctionnalités
 
-- Accueil avec trois modes de jeu, écran de configuration, partie et réglages d’apparence séparés. Reprise d’une partie locale ou contre Stockfish depuis le menu, y compris après rechargement avec sa cadence, son niveau, son orientation, son historique et son temps restant.
+- Navigation permanente Accueil / Partie / Réglages, barre inférieure adaptée au mobile et retour navigateur pris en charge sans recréer la partie. Accueil avec trois modes de jeu, configuration et réglages séparés. Reprise d’une partie locale ou contre Stockfish depuis le menu, y compris après rechargement avec sa cadence, son niveau, son orientation, son historique et son temps restant.
 - Quatre thèmes d’échiquier (Royal, Forêt, Noyer, Ardoise), deux collections de pièces 2D originales (Ivoire & Or, Atelier), combinables indépendamment. Préférences conservées sur l’appareil.
 - Parties locales à deux joueurs, ordinateur à six niveaux avec Stockfish 19 Lite WASM, exécuté dans un worker séparé via le protocole UCI. Niveaux : Découverte, 1320, 1600, 1900, 2300 et puissance maximale non bridée (budget de réflexion de 2,5 secondes par coup hors contrainte d'horloge). Les Elo sont des cibles indicatives, pas des classements mesurés contre des joueurs humains.
 - Moteur de règles Chess.js : mouvements légaux, échec et mat, roque, prise en passant, promotion, répétition et parties nulles.
@@ -14,8 +14,8 @@ Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivo
 - Annotations privées : clic droit sur une case pour la marquer, clic droit et glissement pour tracer une flèche. Sur mobile, bouton Tracer puis glisser ou toucher deux cases. Trois couleurs, suppression et bascule jeu/tracé. Les marques disparaissent lorsque la position affichée change.
 - Historique interactif en lecture seule : premier coup, précédent, suivant, dernier, clic sur la notation, raccourcis ←/→ et Home/End. Le retour au direct rétablit la position réelle sans modifier la partie.
 - **Premoves multiples (V0.5.2)** : pendant le tour de Stockfish ou de l’adversaire en ligne (serveur ou direct), programmez jusqu’à dix coups par clic, toucher ou glisser-déposer. Les pièces projetées sont translucides et les destinations numérotées en violet ; la position officielle ne change pas avant validation. Les coups sont exécutés dans l’ordre, un seul par tour. Si le prochain coup est illégal, toute la file est supprimée. Retirez le dernier avec ↶ ou effacez tout avec × / Échap. Les captures conditionnelles, prises en passant, roques et promotions (y compris le choix d'une sous-promotion) sont revalidés sur la position réelle.
-- Réglages séparés Apparence / Jeu : coordonnées, dernier coup, coups légaux, animation, annotations, promotion automatique en dame (facultative), activation des premoves (par défaut) et limite de 1 à 10 (10 par défaut). Les préférences sont conservées sur l’appareil.
-- Chronomètre, historique SAN et aperçu, copie et téléchargement .pgn, retournement de l'échiquier, sélection puis destination au toucher ou au clic, glisser-déposer direct au doigt et à la souris, indicateurs de coups légaux et animation désactivables.
+- Réglages structurés en Apparence / Jeu / Application (installation, raccourcis, version), avec regroupements Déplacements, Premoves et Affichage et annotations : coordonnées, dernier coup, coups légaux, animation, annotations, promotion automatique en dame (facultative), activation des premoves (par défaut) et limite de 1 à 10 (10 par défaut). Les préférences sont conservées sur l’appareil.
+- Accès rapide aux coups, à la position, au salon et aux actions ; commandes de l’échiquier séparées des actions de partie, confirmation d’abandon conservée. Chronomètre, historique SAN et aperçu, copie et téléchargement .pgn, retournement de l'échiquier, sélection puis destination au toucher ou au clic, glisser-déposer direct au doigt et à la souris, indicateurs de coups légaux et animation désactivables.
 - Cadences de 1, 3, 5, 10, 15 et 30 minutes ou libre ; incréments de 0, 1, 2, 3, 5 ou 10 secondes par coup. Préférences de cadence conservées par mode. Historique défilant automatiquement, pièces capturées et avantage matériel, identification de 39 familles d’ouvertures courantes, évaluation facultative Stockfish (désactivée pendant une partie en ligne active).
 - Résultat définitif, annonce du motif, rejouer/revoir/exporter, confirmation avant abandon et nulle par accord mutuel en local et en multijoueur. Annuler est réservé aux parties locales ou ordinateur en cours.
 - Multijoueur V0.5 : serveur arbitre indépendant des navigateurs, validation légale et du tour, contrôle de version contre les doublons/conflits, chronomètre basé sur le temps du serveur, reprise automatique après coupure ou fermeture de page, proposition/refus/acceptation de nulle et abandon synchronisé. Les salons ont deux places privées et des secrets aléatoires conservés sur l'appareil ; aucun compte n'est encore nécessaire.
@@ -83,7 +83,7 @@ La version 19.0.2 du paquet npm `stockfish` est épinglée. Le build copie uniqu
 
 ## Structure
 
-`src/main.tsx` navigation et gestion de partie ; `src/Board.tsx` interactions de l’échiquier ; `src/premoves.ts` géométrie spéculative et validation de la file ; `src/Menu.tsx` écrans d’accueil et réglages ; `src/themes.ts` registre des thèmes et pièces ; `src/stockfish.ts` commandes UCI et niveaux du moteur ; `src/spriteGeometry.ts` mesures pixel des atlas ; `scripts/prepare-engine.mjs` copie la distribution Stockfish à la compilation ;
+`src/main.tsx` navigation et gestion de partie ; `src/navigation.ts` routes vérifiées et protection de la reprise ; `src/Board.tsx` interactions de l’échiquier ; `src/premoves.ts` géométrie spéculative et validation de la file ; `src/Menu.tsx` écrans d’accueil et réglages ; `src/themes.ts` registre des thèmes et pièces ; `src/stockfish.ts` commandes UCI et niveaux du moteur ; `src/spriteGeometry.ts` mesures pixel des atlas ; `scripts/prepare-engine.mjs` copie la distribution Stockfish à la compilation ;
 `public/assets/` pièces et icônes ; `scripts/precache.mjs` cache PWA ; `tests/` tests de règles ; `e2e/` tests d’interface navigateur.
 
 Les noms d’ouvertures courantes sont reconnus par position ; la couverture est volontairement limitée et ne remplace pas une base ECO complète. Référence : [chess-openings](https://github.com/lichess-org/chess-openings), données CC0.

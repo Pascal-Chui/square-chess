@@ -20,6 +20,8 @@ import { configuredEndpoint, readRoom, writeRoom, clearRoom, newRoom, roomReques
   type RoomSession, type RoomState, type RoomAction, type RoomMove } from "./online";
 import { defaultLevel, levelAt, engineOptions, positionCommand, parseBestMove } from "./stockfish";
 import { Home, Setup, Appearance, type Mode } from "./Menu";
+import { Icon, type IconName } from "./Icon";
+import { initialRoute, nextRoute, readEntry, safeRoute, sameRoute, type Screen, type Route } from "./navigation";
 import {
   boards,
   sets,
@@ -29,7 +31,6 @@ import {
   type BoardTheme,
   type PieceSet,
 } from "./themes";
-type Screen = "home" | "setup" | "game" | "appearance";
 const roomLink = new URLSearchParams(location.search).get("room") || "";
 function setting(key: string, fallback = true) {
   try {
@@ -109,8 +110,8 @@ function App() {
     return g;
   });
   const game = useRef(initialGame),
-    [screen, setScreen] = useState<Screen>(roomLink && !retainedRoom ? "setup" : "home"),
-    [appearanceReturn, setAppearanceReturn] = useState<Screen>("home"),
+    [screen, setScreenState] = useState<Screen>(roomLink && !retainedRoom ? "setup" : "home"),
+    [appearanceReturn, setAppearanceReturn] = useState<Route["returnTo"]>("home"),
     [setupMode, setSetupMode] = useState<Mode>(roomLink ? "online" : "bot"),
     [setupMinutes, setSetupMinutes] = useState(() => setupPreference(roomLink ? "online":"bot").minutes),
     [setupIncrement, setSetupIncrement] = useState(() => setupPreference(roomLink ? "online":"bot").increment),
@@ -256,6 +257,73 @@ function App() {
     if (!premovesEnabled || !liveBoard || mode === "local" ||
         (mode === "online" && !connected) || (mode === "bot" && botError)) clearPremoves();
   }, [premovesEnabled, liveBoard, mode, connected, botError, clearPremoves]);
+  const routeRef = useRef<Route>(initialRoute(!!roomLink, !!retainedRoom));
+  const activeRoom = mode === "online" && hasGame && !!role && !over &&
+    ((!!serverSession && remotePhase !== "error") || connected || started);
+  const navContext = useRef({hasGame,activeRoom});
+  navContext.current = {hasGame,activeRoom};
+  function commitRoute(route: Route, restoreSetup = false) {
+    const former = routeRef.current;
+    routeRef.current = route;
+    if (restoreSetup && route.setupMode !== former.setupMode) {
+      const preference = setupPreference(route.setupMode);
+      setSetupMinutes(preference.minutes); setSetupIncrement(preference.increment); setSetupDepth(preference.depth);
+    }
+    setSetupMode(route.setupMode);
+    setAppearanceReturn(route.returnTo);
+    setScreenState(route.screen);
+    // Navigation isn't a move. Never leave a provisional promotion, queue
+    // or modal on another page where it might be triggered by accident.
+    if (route.screen !== "game") {clearPremoves(); setPromo(null);}
+    if (route.screen === "home") {setReviewPly(null);setDrawMode(false);}
+    setConfirmDraw(false);setConfirmResign(false);setConfirmForget(false);setPgnPreview(false);setInstallHelp(false);
+  }
+  function setScreen(next: Screen, newMode?: Mode, replace = false) {
+    const former=routeRef.current;
+    const route=nextRoute(former,next,newMode);
+    if (sameRoute(former,route)) return;
+    try {
+      const previous=replace ? readEntry(history.state)?.previous ?? null : former;
+      const state={...history.state,squareChessNavigation:{route,previous}};
+      if (replace) history.replaceState(state,""); else history.pushState(state,"");
+    } catch { /* navigation remains usable when browser history is unavailable */ }
+    commitRoute(route);
+  }
+  const onPopRef=useRef<(route:Route)=>void>(()=>{});
+  onPopRef.current=route=>{
+    const context=navContext.current, safe=safeRoute(route,context.hasGame,context.activeRoom);
+    if (!sameRoute(route,safe)) {
+      try {history.replaceState({...history.state,squareChessNavigation:{route:safe,previous:readEntry(history.state)?.previous ?? null}},"");} catch {}
+    }
+    commitRoute(safe,true);
+  };
+  useEffect(()=>{
+    const previousScrollRestoration=history.scrollRestoration;
+    try {history.scrollRestoration="manual";history.replaceState({...history.state,squareChessNavigation:{route:routeRef.current,previous:null}},"");} catch {}
+    const pop=(e:PopStateEvent)=>{
+      const entry=readEntry(e.state);
+      if (entry) onPopRef.current(entry.route);
+    };
+    window.addEventListener("popstate",pop);
+    return ()=>{window.removeEventListener("popstate",pop);try {history.scrollRestoration=previousScrollRestoration;} catch {} };
+  },[]);
+  useLayoutEffect(()=>{
+    // The previous screen may have been scrolled far below its header.
+    window.scrollTo({top:0,left:0,behavior:"instant"});
+  },[screen,setupMode]);
+  function returnTo(next: Screen) {
+    const entry=readEntry(history.state);
+    const previous=entry?.previous;
+    const target=safeRoute(nextRoute(routeRef.current,next),hasGame,activeRoom);
+    if (previous && previous.screen === target.screen &&
+        (target.screen !== "setup" || previous.setupMode === target.setupMode)) history.back();
+    else setScreen(target.screen,target.setupMode,true);
+  }
+  function closeSettings() {returnTo(appearanceReturn);}
+  async function installApp() {
+    if (install) {await install.prompt();setInstall(null);}
+    else setInstallHelp(true);
+  }
   function render() {
     refresh((x) => x + 1);
     setPromo(null);
@@ -462,7 +530,7 @@ function App() {
     goHome();
   }
   function chooseMode(m: Mode) {
-    if (mode === "online" && hasGame && role && !over && ((serverSession && remotePhase !== "error") || connected || started)) {
+    if (activeRoom) {
       setNotice("Terminez ou quittez le salon avant de lancer une nouvelle partie.");
       setScreen("game");
       return;
@@ -470,8 +538,7 @@ function App() {
     clearPremoves(); setPromo(null);
     const preference = setupPreference(m);
     setSetupMinutes(preference.minutes); setSetupIncrement(preference.increment); setSetupDepth(preference.depth);
-    setSetupMode(m);
-    setScreen("setup");
+    setScreen("setup",m);
   }
   function beginGame() {
     disconnect();
@@ -491,13 +558,12 @@ function App() {
   },[screen,setupMode,setupMinutes,setupIncrement,setupDepth]);
   function replay() {
     if (!over) return;
-    if (mode==="online") { leaveRoom(); setSetupMode("online"); setSetupMinutes(minutes); setSetupIncrement(increment); setScreen("setup"); return; }
+    if (mode==="online") { leaveRoom(); setSetupMinutes(minutes); setSetupIncrement(increment); setScreen("setup","online"); return; }
     reset(minutes); setScreen("game");
   }
   function openAppearance() {
     if (screen === "appearance") return;
     clearPremoves(); setPromo(null);
-    setAppearanceReturn(screen);
     setScreen("appearance");
   }
   function goHome() {
@@ -1081,20 +1147,15 @@ function App() {
           </span>
         </button>
         <nav className="header-nav" aria-label="Navigation principale">
-          {hasGame && screen !== "game" && screen !== "home" && (
-            <button onClick={() => setScreen("game")}>Partie</button>
-          )}
-          {screen !== "appearance" && (
-            <button aria-label="Réglages" title="Réglages" onClick={openAppearance}>
-              <span className="nav-gear" aria-hidden="true">⚙</span><span>Réglages</span>
-            </button>
-          )}
-          {screen === "home" && (
-            <button aria-label="Installer" title="Installer" onClick={async () => {
-              if (install) { await install.prompt(); setInstall(null); }
-              else setInstallHelp(true);
-            }}>↓ <span>Installer</span></button>
-          )}
+          <button className={screen === "home" || screen === "setup" ? "nav-active" : ""} aria-current={screen === "home" || screen === "setup" ? "page" : undefined} onClick={goHome} aria-label="Accueil">
+            <Icon name="home"/><span>Accueil</span>
+          </button>
+          <button className={screen === "game" ? "nav-active" : ""} aria-current={screen === "game" ? "page" : undefined} disabled={!hasGame} onClick={()=>setScreen("game")} aria-label="Partie" title={hasGame ? "Reprendre la partie" : "Aucune partie commencée"}>
+            <Icon name="game"/><span>Partie</span>{hasGame && screen !== "game" && !over && <i className="nav-resume-dot" aria-hidden="true"/>}
+          </button>
+          <button className={screen === "appearance" ? "nav-active" : ""} aria-current={screen === "appearance" ? "page" : undefined} onClick={openAppearance} aria-label="Réglages">
+            <Icon name="settings"/><span>Réglages</span>
+          </button>
         </nav>
       </header>
       {screen === "home" && (
@@ -1117,7 +1178,7 @@ function App() {
           setMinutes={n=>{setSetupMinutes(n);if(!n)setSetupIncrement(0);}}
           setDepth={setSetupDepth}
           onStart={beginGame}
-          onBack={goHome}
+          onBack={()=>returnTo("home")}
           join={join}
           setJoin={setJoin}
           onHost={() => openRoom(true)}
@@ -1142,11 +1203,9 @@ function App() {
           autoQueen={autoQueen} setAutoQueen={setAutoQueen}
           premovesEnabled={premovesEnabled} setPremovesEnabled={v => {setPremovesEnabled(v); if (!v) clearPremoves();}}
           maxPremoves={maxPremoves} setMaxPremoves={v => {setMaxPremoves(v); updatePremoves(premoveRef.current.slice(0,v));}}
-          onBack={() =>
-            setScreen(
-              appearanceReturn === "appearance" ? "home" : appearanceReturn,
-            )
-          }
+          onBack={closeSettings}
+          returnLabel={appearanceReturn === "game" ? "la partie" : appearanceReturn === "setup" ? "la configuration" : "l’accueil"}
+          onInstall={installApp}
         />
       )}
       {screen === "game" && (
@@ -1219,24 +1278,24 @@ function App() {
                 <span className="premove-count" role="status" aria-label={premoves.length + " premoves programmés"} title={premoves.map((m,i) => (i+1)+". "+m.from+"–"+m.to+(m.promotion ? "="+m.promotion.toUpperCase() : "")).join("\n")}>
                   {premoves.length}/{maxPremoves} <span>premoves</span>
                 </span>
-                <button aria-label="Retirer le dernier premove" title="Retirer le dernier premove" onClick={() => {updatePremoves(premoveRef.current.slice(0,-1));setPromo(null);}}>↶</button>
-                <button aria-label="Vider les premoves" title="Vider les premoves (Échap)" onClick={() => {clearPremoves();setPromo(null);}}>×</button>
+                <button aria-label="Retirer le dernier premove" title="Retirer le dernier premove" onClick={() => {updatePremoves(premoveRef.current.slice(0,-1));setPromo(null);}}><Icon name="undo" size={17}/></button>
+                <button aria-label="Vider les premoves" title="Vider les premoves (Échap)" onClick={() => {clearPremoves();setPromo(null);}}><Icon name="clear" size={17}/></button>
               </div>}
               {viewing && <button className="live-button" onClick={() => navigateMove(moves.length)}>Revenir au direct</button>}
             </div>
             <div className="board-tools" aria-label="Outils de l’échiquier">
               <div className="review-controls" aria-label="Parcourir les coups">
-                <button aria-label="Premier coup" title="Début (Home)" disabled={shownPly === 0} onClick={() => navigateMove(0)}>⏮</button>
-                <button aria-label="Coup précédent" title="Précédent (←)" disabled={shownPly === 0} onClick={() => navigateMove(shownPly - 1)}>‹</button>
-                <button aria-label="Coup suivant" title="Suivant (→)" disabled={shownPly === moves.length} onClick={() => navigateMove(shownPly + 1)}>›</button>
-                <button aria-label="Dernier coup" title="Fin (End)" disabled={shownPly === moves.length} onClick={() => navigateMove(moves.length)}>⏭</button>
+                <button aria-label="Premier coup" title="Début (Home)" disabled={shownPly === 0} onClick={() => navigateMove(0)}><Icon name="first" size={17}/></button>
+                <button aria-label="Coup précédent" title="Précédent (←)" disabled={shownPly === 0} onClick={() => navigateMove(shownPly - 1)}><Icon name="previous" size={19}/></button>
+                <button aria-label="Coup suivant" title="Suivant (→)" disabled={shownPly === moves.length} onClick={() => navigateMove(shownPly + 1)}><Icon name="next" size={19}/></button>
+                <button aria-label="Dernier coup" title="Fin (End)" disabled={shownPly === moves.length} onClick={() => navigateMove(moves.length)}><Icon name="last" size={17}/></button>
               </div>
               <div className="board-tool-actions">
                 {drawEnabled && <>
-                  <button className={drawMode ? "tool-active" : ""} aria-pressed={drawMode} aria-label="Tracer" title="Tracer des flèches et des cases" onClick={() => setDrawMode(!drawMode)}>↗ <span>Tracer</span></button>
-                  <button aria-label="Effacer les annotations" title="Effacer les annotations" onClick={() => clearMarks(n => n + 1)}>⊗</button>
+                  <button className={drawMode ? "tool-active" : ""} aria-pressed={drawMode} aria-label="Tracer" title="Tracer des flèches et des cases" onClick={() => setDrawMode(!drawMode)}><Icon name="draw" size={18}/> <span>Tracer</span></button>
+                  <button aria-label="Effacer les annotations" title="Effacer les annotations" onClick={() => clearMarks(n => n + 1)}><Icon name="clear" size={18}/></button>
                 </>}
-                <button aria-label="Retourner l’échiquier" title="Retourner l’échiquier" onClick={() => setFlip(!flip)}>⇅</button>
+                <button aria-label="Retourner l’échiquier" title="Retourner l’échiquier" onClick={() => setFlip(!flip)}><Icon name="flip" size={18}/></button>
               </div>
             </div>
             {drawEnabled && drawMode && (
@@ -1251,8 +1310,20 @@ function App() {
               </div>
             )}
           </section>
-          <aside className="game-sidebar">
-            {over && <section className="panel result-card" aria-label="Résultat de la partie">
+          <aside className="game-sidebar" aria-label="Informations et actions de la partie">
+            <div className="game-section-nav" role="group" aria-label="Accès rapide à la partie">
+              {([
+                ...(over ? [["game-result","Résultat","flag"]] : []),
+                ["game-history","Coups","history"],["game-position","Position","position"],
+                ...(mode === "online" ? [["game-room","Salon","room"]] : []),
+                ["game-actions","Actions","actions"],
+              ] as [string,string,IconName][]).map(([id,label,icon])=>(
+                <button key={id} onClick={()=>{const section=document.getElementById(id);section?.focus({preventScroll:true});section?.scrollIntoView({block:"start",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});}}>
+                  <Icon name={icon} size={17}/><span>{label}</span>
+                </button>
+              ))}
+            </div>
+            {over && <section id="game-result" tabIndex={-1} className="panel result-card" aria-label="Résultat de la partie">
               <span className="result-label">Partie terminée</span>
               <h2>{result.split(" — ")[0]}</h2>
               <p>{result.split(" — ")[1]??"Résultat définitif"}</p>
@@ -1262,28 +1333,8 @@ function App() {
               </div>
               <button className="subtle" disabled={!moves.length} onClick={()=>navigateMove(0)}>Revoir la partie</button>
             </section>}
-            <section className="panel position-card" aria-label="Informations de position">
-              <div className="panel-heading"><h2>Position</h2>{shownOpening&&<span>{shownOpening.code}</span>}</div>
-              <div className="opening-name" title={shownOpening?.name}>{shownOpening?.name??(shownMoves.length?"Ouverture non identifiée":"Position initiale")}</div>
-              <div className="material-rows" aria-label="Pièces capturées et avantage matériel">
-                {(["w","b"] as Color[]).map(color=>{
-                  const advantage=Math.max(0,color==="w"?shownMaterial:-shownMaterial);
-                  return <div className="material-row" key={color}>
-                    <span>{color==="w"?"Blancs":"Noirs"}</span>
-                    <div className="captured">{shownCaptures[color].length?shownCaptures[color].map((p,i)=><Piece key={i} type={p} color={color==="w"?"b":"w"}/>):<span>—</span>}</div>
-                    <strong className={advantage?"material-plus":"material-neutral"}>{advantage?("+"+advantage):"0"}</strong>
-                  </div>;
-                })}
-              </div>
-              {analysisAllowed && <div className="eval-panel">
-                <button className="subtle eval-toggle" aria-pressed={evalEnabled} onClick={()=>setEvalEnabled(!evalEnabled)}>{evalEnabled?"Masquer l’évaluation":"Évaluation Stockfish"}</button>
-                {evalEnabled&&<><div className="eval-caption"><span>Blancs</span><strong>{evaluation?evaluationLabel(evaluation):evalFailed?"Indisponible":"Analyse…"}</strong><span>Noirs</span></div>
-                  <div className="eval-meter" role="img" aria-label={evaluation?"Évaluation "+evaluationLabel(evaluation):"Évaluation en cours"}><span style={{width:(evaluation?evaluationPercent(evaluation):50)+"%"}}/></div>
-                </>}
-              </div>}
-            </section>
             {mode === "online" && (
-              <section className="panel online-card">
+              <section id="game-room" tabIndex={-1} className="panel online-card">
                 <div className="panel-heading"><h2>Salon privé</h2><span className="beta-tag">{serverSession ? "Serveur" : "Direct · bêta"}</span></div>
                 <div className="online">
                   <p>{onlineStatus || "Invitez un ami."}</p>
@@ -1307,7 +1358,7 @@ function App() {
                 </div>
               </section>
             )}
-            <section className="panel history">
+            <section id="game-history" tabIndex={-1} className="panel history" aria-label="Historique des coups">
               <div className="panel-heading">
                 <h2>Historique</h2>
                 <span>{moves.length} {moves.length===1?"coup":"coups"}</span>
@@ -1339,21 +1390,41 @@ function App() {
                   onClick={undo}
                   title="Annuler le dernier coup"
                 >
-                  ↶ Annuler
+                  <Icon name="undo" size={16}/> Annuler
                 </button>
                 <button onClick={() => setPgnPreview(true)} disabled={!moves.length && !over}>
-                  PGN
-                </button>
-                <button
-                  disabled={over || (mode === "online" && (!connected || remoteBusy))}
-                  onClick={() => setConfirmResign(true)}
-                >
-                  Abandonner
+                  <Icon name="file" size={16}/> PGN
                 </button>
               </div>
+            </section>
+            <section id="game-position" tabIndex={-1} className="panel position-card" aria-label="Informations de position">
+              <div className="panel-heading"><h2>Position</h2>{shownOpening&&<span>{shownOpening.code}</span>}</div>
+              <div className="opening-name" title={shownOpening?.name}>{shownOpening?.name??(shownMoves.length?"Ouverture non identifiée":"Position initiale")}</div>
+              <div className="material-rows" aria-label="Pièces capturées et avantage matériel">
+                {(["w","b"] as Color[]).map(color=>{
+                  const advantage=Math.max(0,color==="w"?shownMaterial:-shownMaterial);
+                  return <div className="material-row" key={color}>
+                    <span>{color==="w"?"Blancs":"Noirs"}</span>
+                    <div className="captured">{shownCaptures[color].length?shownCaptures[color].map((p,i)=><Piece key={i} type={p} color={color==="w"?"b":"w"}/>):<span>—</span>}</div>
+                    <strong className={advantage?"material-plus":"material-neutral"}>{advantage?("+"+advantage):"0"}</strong>
+                  </div>;
+                })}
+              </div>
+              {analysisAllowed && <div className="eval-panel">
+                <button className="subtle eval-toggle" aria-pressed={evalEnabled} onClick={()=>setEvalEnabled(!evalEnabled)}>{evalEnabled?"Masquer l’évaluation":"Évaluation Stockfish"}</button>
+                {evalEnabled&&<><div className="eval-caption"><span>Blancs</span><strong>{evaluation?evaluationLabel(evaluation):evalFailed?"Indisponible":"Analyse…"}</strong><span>Noirs</span></div>
+                  <div className="eval-meter" role="img" aria-label={evaluation?"Évaluation "+evaluationLabel(evaluation):"Évaluation en cours"}><span style={{width:(evaluation?evaluationPercent(evaluation):50)+"%"}}/></div>
+                </>}
+              </div>}
+            </section>
+            <section id="game-actions" tabIndex={-1} className="panel game-actions-card" aria-label="Actions de partie">
+              <div className="panel-heading"><h2>Actions de partie</h2></div>
               {mode === "bot" && botError && !over && <button className="primary game-new" onClick={() => retryBot(n => n + 1)}>Réessayer Stockfish</button>}
               {mode==="local"&&!over&&<button className="subtle game-new draw-local" onClick={()=>setConfirmDraw(true)}>Proposer la nulle</button>}
-              {mode !== "online" && !over && <button className="primary game-new" onClick={() => chooseMode(mode)}>Nouvelle partie</button>}
+              {mode !== "online" && !over && <button className="primary game-new" onClick={() => chooseMode(mode)}>Nouvelle partie <Icon name="arrow-right" size={16}/></button>}
+              <button className="resign-action" disabled={over || (mode === "online" && (!connected || remoteBusy))} onClick={()=>setConfirmResign(true)}>
+                <Icon name="flag" size={17}/> Abandonner
+              </button>
             </section>
           </aside>
         </main>

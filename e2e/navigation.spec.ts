@@ -1,0 +1,106 @@
+import {test,expect,type Page} from "@playwright/test";
+const nav=(p:Page,name:string)=>p.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name,exact:true});
+const sq=(p:Page,s:string)=>p.locator('[data-square="'+s+'"]');
+const history=(p:Page)=>p.locator(".panel-heading").filter({hasText:"Historique"});
+async function startLocal(p:Page) {
+  await p.goto("./");
+  await p.getByRole("button",{name:/Deux joueurs/}).click();
+  await p.getByRole("button",{name:/Libre/}).click();
+  await p.getByRole("button",{name:/Commencer la partie/}).click();
+}
+test("navigation, settings return, browser Back/Forward and resume preserve a real game",async({page})=>{
+  await page.goto("./");
+  await expect(nav(page,"Accueil")).toHaveAttribute("aria-current","page");
+  await expect(nav(page,"Partie")).toBeDisabled();
+  await page.getByRole("button",{name:/Un joueur/}).click();
+  await page.getByRole("button",{name:"Expert",exact:true}).click();
+  await page.getByRole("button",{name:"5 min",exact:true}).click();
+  await nav(page,"Réglages").click();
+  await expect(nav(page,"Réglages")).toHaveAttribute("aria-current","page");
+  await page.getByRole("button",{name:"Terminé",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Un joueur",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Expert",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("button",{name:"5 min",exact:true})).toHaveAttribute("aria-pressed","true");
+  await nav(page,"Accueil").click();
+  await page.getByRole("button",{name:/Deux joueurs/}).click();
+  await page.getByRole("button",{name:/Libre/}).click();
+  await page.getByRole("button",{name:/Commencer la partie/}).click();
+  await expect(nav(page,"Partie")).toHaveAttribute("aria-current","page");
+  await sq(page,"e2").click();await sq(page,"e4").click();
+  await expect(history(page)).toContainText("1 coup");
+  await page.goBack();
+  await expect(page.getByRole("heading",{name:"Deux joueurs",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Commencer la partie/})).toBeVisible();
+  await page.goForward();
+  await expect(history(page)).toContainText("1 coup");
+  await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
+  await nav(page,"Réglages").click();
+  await page.getByRole("button",{name:"Jeu",exact:true}).click();
+  await page.getByLabel("Coordonnées de l’échiquier").uncheck();
+  await page.getByRole("button",{name:"Terminé",exact:true}).click();
+  await expect(history(page)).toContainText("1 coup");
+  await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
+  await nav(page,"Accueil").click();
+  await expect(nav(page,"Partie")).toBeEnabled();
+  await nav(page,"Partie").click();
+  await expect(history(page)).toContainText("1 coup");
+  await expect(page.locator(".board .rank,.board .file")).toHaveCount(0);
+});
+test("320px mobile has reachable navigation, organized settings and separate safe actions",async({browser})=>{
+  const c=await browser.newContext({viewport:{width:320,height:700},hasTouch:true,isMobile:true});
+  try {
+    const p=await c.newPage();await startLocal(p);
+    const bar=p.getByRole("navigation",{name:"Navigation principale"});
+    const bounds=(await bar.boundingBox())!;
+    expect(bounds.y+bounds.height).toBeCloseTo(700,0);
+    expect(bounds.width).toBe(320);
+    expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+    await p.getByRole("button",{name:"Actions",exact:true}).tap();
+    await expect(p.getByRole("region",{name:"Actions de partie"})).toBeInViewport();
+    await expect(bar).toBeInViewport();
+    await p.getByRole("button",{name:"Abandonner",exact:true}).tap();
+    await expect(p.getByRole("dialog",{name:"Abandonner la partie"})).toBeVisible();
+    await p.getByRole("button",{name:"Continuer",exact:true}).tap();
+    await nav(p,"Réglages").tap();
+    await p.getByRole("button",{name:"Jeu",exact:true}).tap();
+    await expect(p.getByRole("region",{name:"Déplacements",exact:true})).toBeVisible();
+    await expect(p.getByRole("region",{name:"Premoves",exact:true})).toBeVisible();
+    await expect(p.getByRole("region",{name:"Affichage et annotations",exact:true})).toBeVisible();
+    await p.getByLabel("Activer les premoves").uncheck();
+    await expect(p.getByLabel("Nombre maximal de premoves")).toBeDisabled();
+    await p.getByLabel("Activer les premoves").check();
+    await p.getByLabel("Nombre maximal de premoves").selectOption("4");
+    await p.getByRole("button",{name:"Application",exact:true}).tap();
+    await expect(p.getByRole("button",{name:"Installer",exact:true})).toBeVisible();
+    await expect(p.getByText("0.5.3",{exact:true})).toBeVisible();
+    expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+    await p.getByRole("button",{name:"Terminé",exact:true}).tap();
+    await expect(p.locator(".board")).toBeVisible();
+    await nav(p,"Réglages").tap();await p.getByRole("button",{name:"Jeu",exact:true}).tap();
+    await expect(p.getByLabel("Nombre maximal de premoves")).toHaveValue("4");
+  }finally{await c.close();}
+});
+test("browser history cannot reopen a setup over an active online room",async({browser})=>{
+  const ac=await browser.newContext(),bc=await browser.newContext();
+  try{
+    const a=await ac.newPage(),b=await bc.newPage();
+    await a.goto("./");await a.getByRole("button",{name:/Multijoueur/}).click();
+    await a.getByRole("button",{name:/Libre/}).click();
+    await a.getByRole("button",{name:"Créer un salon privé"}).click();
+    const code=(await a.locator(".room-code").innerText()).trim();
+    await b.goto("./?room="+code);await b.getByRole("button",{name:"Rejoindre",exact:true}).click();
+    await expect(a.getByText("Partie synchronisée",{exact:true})).toBeVisible();
+    await expect(b.getByText("Partie synchronisée",{exact:true})).toBeVisible();
+    await sq(a,"e2").click();await sq(a,"e4").click();
+    await expect(history(b)).toContainText("1 coup");
+    await a.goBack();
+    await expect(a.locator(".board")).toBeVisible();
+    await expect(nav(a,"Partie")).toHaveAttribute("aria-current","page");
+    await expect(history(a)).toContainText("1 coup");
+    await expect(a.getByRole("button",{name:"Créer un salon privé"})).toHaveCount(0);
+    await nav(a,"Accueil").click();
+    await nav(a,"Partie").click();
+    await expect(a.getByText("Partie synchronisée",{exact:true})).toBeVisible();
+    await expect(history(a)).toContainText("1 coup");
+  }finally{await ac.close();await bc.close();}
+});

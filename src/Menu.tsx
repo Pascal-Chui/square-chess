@@ -2,6 +2,8 @@ import { levels } from "./stockfish";
 import { cadences, increments } from "./session";
 import { useState, type CSSProperties } from "react";
 import { Piece } from "./Piece";
+import { Icon } from "./Icon";
+import { version } from "../package.json";
 import {
   boards,
   sets,
@@ -144,7 +146,7 @@ export function Home({
                     : "Partie locale"}
               </span>
             </div>
-            <span className="resume-arrow">→</span>
+            <span className="resume-arrow"><Icon name="arrow-right"/></span>
           </button>
         )}
         <div className="mode-list">
@@ -164,9 +166,7 @@ export function Home({
                 </span>
                 <span className="mode-subtitle">{o.subtitle}</span>
               </span>
-              <span className="mode-arrow" aria-hidden="true">
-                →
-              </span>
+              <span className="mode-arrow" aria-hidden="true"><Icon name="arrow-right"/></span>
             </button>
           ))}
         </div>
@@ -232,7 +232,7 @@ export function Setup({
     <main className="setup-screen">
       <section className="setup-card panel">
         <button className="back-link" onClick={onBack}>
-          ← Accueil
+          <Icon name="arrow-left" size={16}/> Accueil
         </button>
         <h1>{modeTitles[mode]}</h1>
         <p className="setup-subtitle">
@@ -285,7 +285,7 @@ export function Setup({
               {minutes > 0 && <Increment increment={increment} setIncrement={setIncrement} />}
             </div>
             <button className="primary start-button" onClick={onStart}>
-              Commencer la partie <span>→</span>
+              Commencer la partie <Icon name="arrow-right" size={18}/>
             </button>
           </>
         ) : (
@@ -340,6 +340,9 @@ export function Setup({
     </main>
   );
 }
+function SettingToggle({label,checked,onChange}:{label:string;checked:boolean;onChange:(v:boolean)=>void}) {
+  return <label className="setting-row"><span>{label}</span><input type="checkbox" checked={checked} onChange={e=>onChange(e.target.checked)}/></label>;
+}
 export function Appearance({
   theme,
   setTheme,
@@ -351,7 +354,7 @@ export function Appearance({
   setAnimate,
   showCoordinates, setShowCoordinates, showLast, setShowLast, drawEnabled, setDrawEnabled, autoQueen, setAutoQueen,
   premovesEnabled, setPremovesEnabled, maxPremoves, setMaxPremoves,
-  onBack,
+  onBack, returnLabel, onInstall,
 }: {
   theme: BoardTheme;
   setTheme: (t: BoardTheme) => void;
@@ -368,19 +371,26 @@ export function Appearance({
   premovesEnabled: boolean; setPremovesEnabled: (v: boolean) => void;
   maxPremoves: number; setMaxPremoves: (v: number) => void;
   onBack: () => void;
+  returnLabel: string;
+  onInstall: () => void;
 }) {
-  const [tab, setTab] = useState<"appearance" | "game">("appearance");
+  const [tab, setTab] = useState<"appearance" | "game" | "app">("appearance");
+  const tabId = "settings-" + tab;
   return (
-    <main className={"appearance-screen" + (tab === "game" ? " settings-game" : "")}>
+    <main className={"appearance-screen" + (tab !== "appearance" ? " settings-game" : "")}>
       <section className="appearance-settings">
-        <button className="back-link" onClick={onBack}>
-          ← Retour
-        </button>
-        <h1>Réglages</h1>
-        <div className="settings-tabs" aria-label="Catégories de réglages">
-          <button aria-pressed={tab === "appearance"} onClick={() => setTab("appearance")}>Apparence</button>
-          <button aria-pressed={tab === "game"} onClick={() => setTab("game")}>Jeu</button>
+        <div className="settings-heading">
+          <h1>Réglages</h1>
+          <button className="settings-done" onClick={onBack} title={"Retour à " + returnLabel}>
+            <Icon name="check" size={18}/> Terminé
+          </button>
         </div>
+        <div className="settings-tabs" role="group" aria-label="Catégories de réglages">
+          <button aria-pressed={tab === "appearance"} aria-controls={tab === "appearance" ? tabId : undefined} onClick={() => setTab("appearance")}><Icon name="game" size={17}/> Apparence</button>
+          <button aria-pressed={tab === "game"} aria-controls={tab === "game" ? tabId : undefined} onClick={() => setTab("game")}><Icon name="actions" size={17}/> Jeu</button>
+          <button aria-pressed={tab === "app"} aria-controls={tab === "app" ? tabId : undefined} onClick={() => setTab("app")}><Icon name="monitor" size={17}/> Application</button>
+        </div>
+        <div id={tabId} className="settings-content">
         {tab === "appearance" ? <>
         <h2>Échiquier</h2>
         <div className="theme-grid">
@@ -422,40 +432,60 @@ export function Appearance({
             </button>
           ))}
         </div>
+        </> : tab === "game" ? <>
+        <section className="settings-section" aria-label="Déplacements">
+          <h2>Déplacements</h2>
+          <div className="switch-group">
+            <SettingToggle label="Afficher les cases légales" checked={showHints} onChange={setShowHints}/>
+            <SettingToggle label="Promotion automatique en dame" checked={autoQueen} onChange={setAutoQueen}/>
+          </div>
+        </section>
+        <section className="settings-section" aria-label="Premoves">
+          <h2>Premoves</h2>
+          <div className="switch-group">
+            <SettingToggle label="Activer les premoves" checked={premovesEnabled} onChange={setPremovesEnabled}/>
+            <label className={"setting-row" + (!premovesEnabled ? " setting-disabled" : "")}><span>Nombre maximal de premoves</span><select className="premove-select" value={maxPremoves} disabled={!premovesEnabled} onChange={e => setMaxPremoves(Number(e.target.value))}>
+              {Array.from({length:10}, (_,i) => <option key={i+1} value={i+1}>{i+1}</option>)}
+            </select></label>
+          </div>
+          <p className="setting-hint">Préprogrammez vos coups pendant le tour adverse. Échap ou × vide la file.</p>
+        </section>
+        <section className="settings-section" aria-label="Affichage et annotations">
+          <h2>Affichage et annotations</h2>
+          <div className="switch-group">
+            <SettingToggle label="Animation des coups" checked={animate} onChange={setAnimate}/>
+            <SettingToggle label="Coordonnées de l’échiquier" checked={showCoordinates} onChange={setShowCoordinates}/>
+            <SettingToggle label="Surligner le dernier coup" checked={showLast} onChange={setShowLast}/>
+            <SettingToggle label="Flèches et annotations" checked={drawEnabled} onChange={setDrawEnabled}/>
+          </div>
+          <p className="setting-hint">Clic droit sur ordinateur ou bouton Tracer sur mobile. Les annotations restent privées.</p>
+        </section>
         </> : <>
-        <h2>Déplacements</h2>
-        <div className="switch-group">
-          <label>
-            <span>Afficher les cases légales</span>
-            <input
-              type="checkbox"
-              checked={showHints}
-              onChange={(e) => setShowHints(e.target.checked)}
-            />
-          </label>
-          <label>
-            <span>Animation des coups</span>
-            <input
-              type="checkbox"
-              checked={animate}
-              onChange={(e) => setAnimate(e.target.checked)}
-            />
-          </label>
-          <label><span>Coordonnées de l’échiquier</span><input type="checkbox" checked={showCoordinates} onChange={e => setShowCoordinates(e.target.checked)} /></label>
-          <label><span>Surligner le dernier coup</span><input type="checkbox" checked={showLast} onChange={e => setShowLast(e.target.checked)} /></label>
-          <label><span>Flèches et annotations</span><input type="checkbox" checked={drawEnabled} onChange={e => setDrawEnabled(e.target.checked)} /></label>
-          <label><span>Promotion automatique en dame</span><input type="checkbox" checked={autoQueen} onChange={e => setAutoQueen(e.target.checked)} /></label>
-          <label><span>Activer les premoves</span><input type="checkbox" checked={premovesEnabled} onChange={e => setPremovesEnabled(e.target.checked)} /></label>
-          <label><span>Nombre maximal de premoves</span><select className="premove-select" value={maxPremoves} disabled={!premovesEnabled} onChange={e => setMaxPremoves(Number(e.target.value))}>
-            {Array.from({length:10}, (_,i) => <option key={i+1} value={i+1}>{i+1}</option>)}
-          </select></label>
-        </div>
-        <p className="engine-note">Prévoyez vos coups pendant le tour adverse. Seuls les coups légaux seront joués, dans l’ordre. Échap ou × vide la file.</p>
-        <p className="engine-note">Sur ordinateur : clic droit pour marquer une case, clic droit et glissement pour tracer. Sur mobile : utilisez Tracer sous l’échiquier. Les marques sont privées.</p>
+          <section className="settings-section">
+            <h2>Installation</h2>
+            <div className="app-setting-card">
+              <Icon name="download" size={23}/>
+              <div><strong>Installer Square Chess</strong><p>Ajoutez le jeu à votre écran d’accueil ou à votre ordinateur.</p></div>
+              <button className="primary" onClick={onInstall}>Installer</button>
+            </div>
+          </section>
+          <section className="settings-section">
+            <h2>Raccourcis</h2>
+            <div className="app-info-card">
+              <div><span>Parcourir les coups</span><kbd>←</kbd> <kbd>→</kbd></div>
+              <div><span>Début / fin de partie</span><kbd>Home</kbd> <kbd>End</kbd></div>
+              <div><span>Vider les premoves et sortir du tracé</span><kbd>Échap</kbd></div>
+            </div>
+          </section>
+          <section className="settings-section">
+            <h2>À propos</h2>
+            <div className="app-info-card">
+              <div><span>Version</span><strong>{version}</strong></div>
+              <div><span>Les préférences sont enregistrées sur cet appareil.</span></div>
+            </div>
+          </section>
         </>}
-        <button className="primary start-button" onClick={onBack}>
-          Terminé
-        </button>
+        </div>
       </section>
       {tab === "appearance" && <section className="appearance-preview">
         <div className="preview-plinth">
