@@ -19,7 +19,7 @@ test("navigation, settings return, browser Back/Forward and resume preserve a re
   await page.getByRole("button",{name:"5 min",exact:true}).click();
   await nav(page,"Réglages").click();
   await expect(nav(page,"Réglages")).toHaveAttribute("aria-current","page");
-  await page.getByRole("button",{name:"Terminé",exact:true}).click();
+  await page.goBack();
   await expect(page.getByRole("heading",{name:"Un joueur",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Expert",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByRole("button",{name:"5 min",exact:true})).toHaveAttribute("aria-pressed","true");
@@ -39,7 +39,7 @@ test("navigation, settings return, browser Back/Forward and resume preserve a re
   await nav(page,"Réglages").click();
   await page.getByRole("button",{name:"Jeu",exact:true}).click();
   await page.getByLabel("Coordonnées de l’échiquier").uncheck();
-  await page.getByRole("button",{name:"Terminé",exact:true}).click();
+  await nav(page,"Partie").click();
   await expect(history(page)).toContainText("1 coup");
   await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
   await nav(page,"Accueil").click();
@@ -76,7 +76,7 @@ test("320px mobile has reachable navigation, organized settings and separate saf
     await expect(p.getByRole("button",{name:"Installer",exact:true})).toBeVisible();
     await expect(p.getByText(version,{exact:true})).toBeVisible();
     expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
-    await p.getByRole("button",{name:"Terminé",exact:true}).tap();
+    await nav(p,"Partie").tap();
     await expect(p.locator(".board")).toBeVisible();
     await nav(p,"Réglages").tap();await p.getByRole("button",{name:"Jeu",exact:true}).tap();
     await expect(p.getByLabel("Nombre maximal de premoves")).toHaveValue("4");

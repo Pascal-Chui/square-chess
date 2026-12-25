@@ -11,7 +11,7 @@ import {
   type BoardTheme,
   type PieceSet,
 } from "./themes";
-import type { PieceSymbol, Color } from "chess.js";
+import { Chess } from "chess.js";
 export type Mode = "local" | "bot" | "online";
 const options = [
   {
@@ -39,38 +39,11 @@ const options = [
     tag: "Bêta",
   },
 ] as const;
-const preview: Record<number, { type: PieceSymbol; color: Color }> = {
-  0: { type: "r", color: "b" },
-  1: { type: "n", color: "b" },
-  2: { type: "b", color: "b" },
-  3: { type: "q", color: "b" },
-  4: { type: "k", color: "b" },
-  5: { type: "b", color: "b" },
-  7: { type: "r", color: "b" },
-  8: { type: "p", color: "b" },
-  9: { type: "p", color: "b" },
-  10: { type: "p", color: "b" },
-  13: { type: "p", color: "b" },
-  14: { type: "p", color: "b" },
-  15: { type: "p", color: "b" },
-  21: { type: "n", color: "b" },
-  27: { type: "p", color: "b" },
-  36: { type: "p", color: "w" },
-  42: { type: "n", color: "w" },
-  48: { type: "p", color: "w" },
-  49: { type: "p", color: "w" },
-  50: { type: "p", color: "w" },
-  53: { type: "p", color: "w" },
-  54: { type: "p", color: "w" },
-  55: { type: "p", color: "w" },
-  56: { type: "r", color: "w" },
-  58: { type: "b", color: "w" },
-  59: { type: "q", color: "w" },
-  60: { type: "k", color: "w" },
-  61: { type: "b", color: "w" },
-  62: { type: "n", color: "w" },
-  63: { type: "r", color: "w" },
-};
+// A real opening position, not a hand-placed collection of pieces.
+// Both previews always use the same validated, complete position.
+const previewGame = new Chess();
+for (const move of ["e4", "d5", "Nc3", "Nf6"]) previewGame.move(move);
+const preview = previewGame.board().flat();
 export function PreviewBoard({
   theme,
   compact = false,
@@ -97,6 +70,7 @@ export function PreviewBoard({
             "preview-square " +
             ((Math.floor(i / 8) + (i % 8)) % 2 ? "dark" : "light")
           }
+          data-preview-square={"abcdefgh"[i % 8] + (8 - Math.floor(i / 8))}
           key={i}
         >
           {preview[i] && (
@@ -194,7 +168,6 @@ export function Setup({
   setMinutes,
   setDepth,
   onStart,
-  onBack,
   join,
   setJoin,
   onHost,
@@ -210,7 +183,6 @@ export function Setup({
   setMinutes: (n: number) => void;
   setDepth: (n: number) => void;
   onStart: () => void;
-  onBack: () => void;
   join: string;
   setJoin: (s: string) => void;
   onHost: () => void;
@@ -223,7 +195,6 @@ export function Setup({
       <section className="setup-card panel">
         <div className="screen-heading setup-heading">
           <h1>{modeTitles[mode]}</h1>
-          <button className="back-link" onClick={onBack}>Accueil</button>
         </div>
         <p className="setup-subtitle">
           {mode === "bot"
@@ -344,7 +315,7 @@ export function Appearance({
   setAnimate,
   showCoordinates, setShowCoordinates, showLast, setShowLast, drawEnabled, setDrawEnabled, autoQueen, setAutoQueen,
   premovesEnabled, setPremovesEnabled, maxPremoves, setMaxPremoves,
-  onBack, returnLabel, onInstall,
+  onInstall,
 }: {
   theme: BoardTheme;
   setTheme: (t: BoardTheme) => void;
@@ -360,8 +331,6 @@ export function Appearance({
   autoQueen: boolean; setAutoQueen: (v: boolean) => void;
   premovesEnabled: boolean; setPremovesEnabled: (v: boolean) => void;
   maxPremoves: number; setMaxPremoves: (v: number) => void;
-  onBack: () => void;
-  returnLabel: string;
   onInstall: () => void;
 }) {
   const [tab, setTab] = useState<"appearance" | "game" | "app">("appearance");
@@ -371,9 +340,6 @@ export function Appearance({
       <section className="appearance-settings">
         <div className="screen-heading settings-heading">
           <h1>Réglages</h1>
-          <button className="settings-done" onClick={onBack} title={"Retour à " + returnLabel}>
-            Terminé
-          </button>
         </div>
         <div className="settings-tabs" role="group" aria-label="Catégories de réglages">
           <button aria-pressed={tab === "appearance"} aria-controls={tab === "appearance" ? tabId : undefined} onClick={() => setTab("appearance")}>Apparence</button>

@@ -42,7 +42,7 @@ async function settings(page:Page,max:number,enabled=true) {
   await toggle.check();
   await page.getByLabel("Nombre maximal de premoves").selectOption(String(max));
   if(!enabled)await toggle.uncheck();
-  await page.getByRole("button",{name:"Terminé",exact:true}).click();
+  await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:"Partie",exact:true}).click();
 }
 test("all ten premoves execute FIFO once each against the real authoritative server",async({browser})=>{
   test.setTimeout(90000);

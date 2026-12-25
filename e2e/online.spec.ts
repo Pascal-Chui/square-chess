@@ -35,7 +35,7 @@ test("two independent browsers synchronize, continue with a closed tab, then rec
   await b.getByRole("button",{name:"Réglages",exact:true}).click();
   const before=await seconds(a,0);
   await expect.poll(()=>seconds(a,0),{timeout:5000}).toBeLessThan(before);
-  await b.getByRole("button",{name:"Terminé",exact:true}).click();
+  await b.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:"Partie",exact:true}).click();
   await move(b,"e7","e5");
   await expect(square(a,"e5").locator(".piece-slot")).toHaveCount(1);
   const timeBefore=await seconds(b,0);

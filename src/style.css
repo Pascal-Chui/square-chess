@@ -925,18 +925,6 @@ header {
   font-size: 14px;
   margin-bottom: 28px;
 }
-.back-link {
-  background: none;
-  border: 0;
-  color: var(--muted);
-  font-size: 13px;
-  padding: 0;
-  text-align: left;
-}
-.back-link:hover:not(:disabled) {
-  background: none;
-  color: var(--gold);
-}
 .setup-field {
   margin: 24px 0;
 }
@@ -1904,16 +1892,11 @@ footer {
   width:6px;height:6px;position:absolute;top:6px;right:6px;
   border-radius:50%;background:#d5b776;
 }
-.back-link { display:inline-flex; align-items:center; gap:7px; min-height:36px; }
 .mode-arrow,.resume-arrow { display:grid;place-items:center; }
 .start-button { width:100%; }
 .settings-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .settings-heading h1 { margin:0; font-size:clamp(27px,4vw,35px); }
-.settings-done {
-  display:inline-flex; align-items:center; justify-content:center; gap:6px;
-  min-height:42px; font-size:13px; border-color:#d5b77665; color:#f1d7a3;
-  background:#d5b77614; white-space:nowrap;
-}
+
 .settings-tabs { margin:20px 0 22px; border-radius:12px; padding:5px; }
 .settings-tabs button {
   display:flex; align-items:center; justify-content:center; gap:6px;
@@ -2010,7 +1993,7 @@ footer {
   .game-actions-card { padding:12px; }
   .game-screen .game-sidebar { gap:10px; }
   .game-screen .board-tools button { min-width:36px; min-height:40px; }
-  .settings-done { min-height:42px; }
+
 }
 @media (max-width:345px) {
   .game-screen .board-tools button { min-width:30px; padding:4px; }

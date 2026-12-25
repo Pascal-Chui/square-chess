@@ -1,4 +1,4 @@
-/* Square Chess 0.5.7 — one application frame.
+/* Square Chess 0.5.8 — one application frame.
    The home screen is the reference for the viewport, header and content inset.
    The hero may center its artwork vertically; the other views keep a working
    layout on the same horizontal guide instead of recentering independently. */
@@ -81,12 +81,6 @@ html { scroll-padding-top: var(--app-header-height); }
   gap: 12px;
 }
 .shell.app-frame .screen-heading h1 { margin: 0; }
-.shell.app-frame .setup-heading .back-link {
-  margin: 0;
-  min-height: 42px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
 .shell.app-frame .setup-preview,
 .shell.app-frame .appearance-preview {
   align-self: start;
@@ -200,4 +194,64 @@ html { scroll-padding-top: var(--app-header-height); }
 }
 @media (max-width: 345px) {
   :root { --app-content-gutter: 13px; }
+}
+
+/* Scroll remains available, including long histories and nested sidebars.
+   Make native tracks blend into the dark game surface across browsers. */
+:root {
+  color-scheme: dark;
+  --scroll-thumb: #40505d;
+  --scroll-track: #0c1520;
+}
+html,
+.shell .game-sidebar,
+.shell .move-list,
+.shell .modal,
+.shell textarea {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+/* Older Chromium/WebKit: a slim track without the old arrow buttons. */
+html::-webkit-scrollbar,
+.shell *::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+html::-webkit-scrollbar-track,
+.shell *::-webkit-scrollbar-track { background: var(--scroll-track); }
+html::-webkit-scrollbar-thumb,
+.shell *::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 4px;
+}
+html::-webkit-scrollbar-button,
+.shell *::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+html::-webkit-scrollbar-corner,
+.shell *::-webkit-scrollbar-corner { background: var(--scroll-track); }
+
+/* Leave the entire illustrated position below the opaque navigation bar.
+   On very wide displays fit rather than cut off the bases or the crowns. */
+.shell.app-frame .home-scene {
+  top: var(--app-header-height);
+}
+@media (min-width: 701px) and (min-aspect-ratio: 21/9) {
+  .shell.app-frame .home-scene img {
+    object-fit: contain;
+    object-position: right center;
+  }
+}
+@media (max-width: 700px) {
+  .shell.app-frame .home-scene {
+    height: calc(clamp(280px, 61dvh, 560px) - var(--app-header-height));
+  }
+  .shell.app-frame .home-scene img { object-position: center center; }
+}
+@media (min-width: 701px) and (max-width: 1050px) and (orientation: portrait) {
+  .shell.app-frame .home-scene {
+    height: calc(min(66dvh, 690px) - var(--app-header-height));
+  }
 }

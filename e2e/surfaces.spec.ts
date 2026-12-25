@@ -62,11 +62,11 @@ test("phone appearance preview precedes choices, and the buttons remain touch-op
       await forest.tap();
       await expect(forest).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".preview-caption")).toContainText("Forêt");
-      await expectTextKey(page.getByRole("button", { name: "Terminé", exact: true }));
+      await expect(page.getByRole("button", { name: "Terminé", exact: true })).toHaveCount(0);
       await page.getByRole("button", { name: "Jeu", exact: true }).tap();
       await expect(page.getByRole("region", { name: "Premoves" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-      await page.getByRole("button", { name: "Terminé", exact: true }).tap();
+      await page.getByRole("navigation", { name: "Navigation principale" }).getByRole("button", { name: "Accueil", exact: true }).tap();
       await page.getByRole("button", { name: /Un joueur/ }).tap();
       await expectTextKey(page.getByRole("button", { name: /Commencer la partie/ }));
       await page.getByRole("button", { name: /Libre/ }).tap();

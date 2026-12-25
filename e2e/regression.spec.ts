@@ -88,6 +88,15 @@ test("opening, material, singular, and move history follow the live position",as
     await move(page,from,to);
   }
   const list=page.locator(".move-list");
+  for (const selector of ["html",".game-sidebar",".move-list"]) {
+    const style = await page.locator(selector).evaluate(e => {
+      const s = getComputedStyle(e);
+      const arrow = getComputedStyle(e,"::-webkit-scrollbar-button");
+      return {width:s.scrollbarWidth,color:s.scrollbarColor,arrow:arrow.display};
+    });
+    expect(style).toEqual({width:"thin",color:"rgb(64, 80, 93) rgb(12, 21, 32)",arrow:"none"});
+  }
+  expect(await list.evaluate(e=>e.scrollHeight-e.clientHeight)).toBeGreaterThan(0);
   expect(await list.evaluate(e=>e.scrollTop)).toBeGreaterThan(0);
   expect(await list.evaluate(e=>Math.abs(e.scrollHeight-e.clientHeight-e.scrollTop))).toBeLessThan(3);
   await page.getByRole("button",{name:"Premier coup"}).click();
@@ -106,7 +115,7 @@ test("1+2 increment, per-mode setup and agreement on a draw",async({page})=>{
   await expect(page.getByRole("button",{name:"10 min",exact:true})).toHaveAttribute("aria-pressed","true");
   await page.getByRole("button",{name:"5 min",exact:true}).click();
   await page.getByRole("button",{name:"3 secondes par coup"}).click();
-  await page.getByRole("button",{name:/Accueil/}).last().click();
+  await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:"Accueil",exact:true}).click();
   await page.getByRole("button",{name:/Deux joueurs/}).click();
   await expect(page.getByRole("button",{name:"1 min",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByRole("button",{name:"2 secondes par coup"})).toHaveAttribute("aria-pressed","true");

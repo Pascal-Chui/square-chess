@@ -2,9 +2,11 @@
 
 Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivoire, onyx et or.
 
-**Version 0.5.7** · [Jouer](https://pascal-chui.github.io/square-chess/)
+**Version 0.5.8** · [Jouer](https://pascal-chui.github.io/square-chess/)
 
 ## Fonctionnalités
+
+- Navigation sans commandes redondantes : les réglages s’appliquent immédiatement, la navigation principale reste le seul moyen de choisir une destination. Barres de défilement fines et sombres ; aperçu d’échiquier issu de coups légaux.
 
 - Cadre de navigation commun à tous les écrans : logo, en-tête, barre de navigation et marges stables ; réglages alignés entre les onglets, échiquier responsive conservé.
 

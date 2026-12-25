@@ -113,7 +113,6 @@ function App() {
   });
   const game = useRef(initialGame),
     [screen, setScreenState] = useState<Screen>(roomLink && !retainedRoom ? "setup" : "home"),
-    [appearanceReturn, setAppearanceReturn] = useState<Route["returnTo"]>("home"),
     [setupMode, setSetupMode] = useState<Mode>(roomLink ? "online" : "bot"),
     [setupMinutes, setSetupMinutes] = useState(() => setupPreference(roomLink ? "online":"bot").minutes),
     [setupIncrement, setSetupIncrement] = useState(() => setupPreference(roomLink ? "online":"bot").increment),
@@ -286,7 +285,6 @@ function App() {
       setSetupMinutes(preference.minutes); setSetupIncrement(preference.increment); setSetupDepth(preference.depth);
     }
     setSetupMode(route.setupMode);
-    setAppearanceReturn(route.returnTo);
     setScreenState(route.screen);
     // Navigation isn't a move. Never leave a provisional promotion, queue
     // or modal on another page where it might be triggered by accident.
@@ -294,14 +292,12 @@ function App() {
     if (route.screen === "home") {setReviewPly(null);setDrawMode(false);}
     setConfirmDraw(false);setConfirmResign(false);setConfirmForget(false);setConfirmReplace(false);setPgnPreview(false);setInstallHelp(false);
   }
-  function setScreen(next: Screen, newMode?: Mode, replace = false) {
+  function setScreen(next: Screen, newMode?: Mode) {
     const former=routeRef.current;
     const route=nextRoute(former,next,newMode);
     if (sameRoute(former,route)) return;
     try {
-      const previous=replace ? readEntry(history.state)?.previous ?? null : former;
-      const state={...history.state,squareChessNavigation:{route,previous}};
-      if (replace) history.replaceState(state,""); else history.pushState(state,"");
+      history.pushState({...history.state,squareChessNavigation:{route,previous:former}},"");
     } catch { /* navigation remains usable when browser history is unavailable */ }
     commitRoute(route);
   }
@@ -327,15 +323,6 @@ function App() {
     // The previous screen may have been scrolled far below its header.
     window.scrollTo({top:0,left:0,behavior:"instant"});
   },[screen,setupMode]);
-  function returnTo(next: Screen) {
-    const entry=readEntry(history.state);
-    const previous=entry?.previous;
-    const target=safeRoute(nextRoute(routeRef.current,next),hasGame,activeRoom);
-    if (previous && previous.screen === target.screen &&
-        (target.screen !== "setup" || previous.setupMode === target.setupMode)) history.back();
-    else setScreen(target.screen,target.setupMode,true);
-  }
-  function closeSettings() {returnTo(appearanceReturn);}
   async function installApp() {
     if (install) {await install.prompt();setInstall(null);}
     else setInstallHelp(true);
@@ -1201,7 +1188,6 @@ function App() {
           setMinutes={n=>{setSetupMinutes(n);if(!n)setSetupIncrement(0);}}
           setDepth={setSetupDepth}
           onStart={requestStart}
-          onBack={()=>returnTo("home")}
           join={join}
           setJoin={setJoin}
           onHost={() => openRoom(true)}
@@ -1226,8 +1212,6 @@ function App() {
           autoQueen={autoQueen} setAutoQueen={setAutoQueen}
           premovesEnabled={premovesEnabled} setPremovesEnabled={v => {setPremovesEnabled(v); if (!v) clearPremoves();}}
           maxPremoves={maxPremoves} setMaxPremoves={v => {setMaxPremoves(v); updatePremoves(premoveRef.current.slice(0,v));}}
-          onBack={closeSettings}
-          returnLabel={appearanceReturn === "game" ? "la partie" : appearanceReturn === "setup" ? "la configuration" : "l’accueil"}
           onInstall={installApp}
         />
       )}

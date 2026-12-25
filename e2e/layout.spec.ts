@@ -28,14 +28,14 @@ async function assertFrame(p: Page, expected: Rect[], left: number, content: str
 async function checkSettings(p: Page, expected: Rect[], left: number) {
   await nav(p,"Réglages").click();
   await assertFrame(p,expected,left,".settings-heading");
-  const heading=await rect(p,".settings-heading"), tabs=await rect(p,".settings-tabs"), done=await rect(p,".settings-done");
+  const heading=await rect(p,".settings-heading"), tabs=await rect(p,".settings-tabs");
   for(const tab of ["Jeu","Application","Apparence","Jeu"]){
     await p.getByRole("button",{name:tab,exact:true}).click();
     await expect(p.getByRole("button",{name:tab,exact:true})).toHaveAttribute("aria-pressed","true");
     await assertFrame(p,expected,left,".settings-heading");
     sameRect(await rect(p,".settings-heading"),heading);
     sameRect(await rect(p,".settings-tabs"),tabs);
-    sameRect(await rect(p,".settings-done"),done);
+    await expect(p.getByRole("button",{name:"Terminé",exact:true})).toHaveCount(0);
   }
 }
 
@@ -54,7 +54,7 @@ test("the home chrome and left guide remain exactly aligned on desktop and portr
       await p.locator('[data-square="e2"]').click();
       await p.locator('[data-square="e4"]').click();
       await checkSettings(p,home,left);
-      await p.getByRole("button",{name:"Terminé",exact:true}).click();
+      await nav(p,"Partie").click();
       await assertFrame(p,home,left,".game-area");
       await expect(p.locator('[data-square="e4"] .piece-slot')).toHaveCount(1);
       await nav(p,"Accueil").click();
@@ -84,7 +84,7 @@ test("phone chrome stays fixed for every screen and when scrolling to game actio
       const afterScroll=await frame(p);
       afterScroll.forEach((r,i)=>sameRect(r,home[i]));
       await checkSettings(p,home,left);
-      await p.getByRole("button",{name:"Terminé",exact:true}).tap();
+      await nav(p,"Partie").tap();
       await assertFrame(p,home,left,".game-area");
     }finally{await c.close();}
   }
