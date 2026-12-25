@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { Chess, type Square, type Color, type PieceSymbol } from "chess.js";
 import Peer, { type DataConnection } from "peerjs";
 import "./style.css";
+import "./surfaces.css";
 import { Board } from "./Board";
 import { appendPremove, legalPremove, needsPromotion, plannedMove, premoveLimit, projectPremoves, type Premove, type Promotion } from "./premoves";
 import { Piece } from "./Piece";
@@ -20,7 +21,7 @@ import { configuredEndpoint, readRoom, writeRoom, clearRoom, newRoom, roomReques
   type RoomSession, type RoomState, type RoomAction, type RoomMove } from "./online";
 import { defaultLevel, levelAt, engineOptions, positionCommand, parseBestMove } from "./stockfish";
 import { Home, Setup, Appearance, type Mode } from "./Menu";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
 import { initialRoute, nextRoute, readEntry, safeRoute, sameRoute, type Screen, type Route } from "./navigation";
 import {
   boards,
@@ -1120,7 +1121,7 @@ function App() {
   }
   return (
     <div
-      className={"shell" + (screen === "game" ? " playing" : screen === "home" ? " home-shell" : "")}
+      className={"shell" + (screen === "home" ? " home-shell" : " interior-shell" + (screen === "game" ? " playing" : ""))}
       style={
         {
           ...spriteStyle(pieceSet),
@@ -1291,7 +1292,7 @@ function App() {
               </div>
               <div className="board-tool-actions">
                 {drawEnabled && <>
-                  <button className={drawMode ? "tool-active" : ""} aria-pressed={drawMode} aria-label="Tracer" title="Tracer des flèches et des cases" onClick={() => setDrawMode(!drawMode)}><Icon name="draw" size={18}/> <span>Tracer</span></button>
+                  <button className={drawMode ? "tool-active" : ""} aria-pressed={drawMode} aria-label="Tracer" title="Tracer des flèches et des cases" onClick={() => setDrawMode(!drawMode)}><span>Tracer</span></button>
                   <button aria-label="Effacer les annotations" title="Effacer les annotations" onClick={() => clearMarks(n => n + 1)}><Icon name="clear" size={18}/></button>
                 </>}
                 <button aria-label="Retourner l’échiquier" title="Retourner l’échiquier" onClick={() => setFlip(!flip)}><Icon name="flip" size={18}/></button>
@@ -1312,13 +1313,13 @@ function App() {
           <aside className="game-sidebar" aria-label="Informations et actions de la partie">
             <div className="game-section-nav" role="group" aria-label="Accès rapide à la partie">
               {([
-                ...(over ? [["game-result","Résultat","flag"]] : []),
-                ["game-history","Coups","history"],["game-position","Position","position"],
-                ...(mode === "online" ? [["game-room","Salon","room"]] : []),
-                ["game-actions","Actions","actions"],
-              ] as [string,string,IconName][]).map(([id,label,icon])=>(
+                ...(over ? [["game-result","Résultat"]] : []),
+                ["game-history","Coups"],["game-position","Position"],
+                ...(mode === "online" ? [["game-room","Salon"]] : []),
+                ["game-actions","Actions"],
+              ] as [string,string][]).map(([id,label])=>(
                 <button key={id} onClick={()=>{const section=document.getElementById(id);section?.focus({preventScroll:true});section?.scrollIntoView({block:"start",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});}}>
-                  <Icon name={icon} size={17}/><span>{label}</span>
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
@@ -1389,10 +1390,10 @@ function App() {
                   onClick={undo}
                   title="Annuler le dernier coup"
                 >
-                  <Icon name="undo" size={16}/> Annuler
+                  Annuler
                 </button>
                 <button onClick={() => setPgnPreview(true)} disabled={!moves.length && !over}>
-                  <Icon name="file" size={16}/> PGN
+                  PGN
                 </button>
               </div>
             </section>
@@ -1420,17 +1421,14 @@ function App() {
               <div className="panel-heading"><h2>Actions de partie</h2></div>
               {mode === "bot" && botError && !over && <button className="primary game-new" onClick={() => retryBot(n => n + 1)}>Réessayer Stockfish</button>}
               {mode==="local"&&!over&&<button className="subtle game-new draw-local" onClick={()=>setConfirmDraw(true)}>Proposer la nulle</button>}
-              {mode !== "online" && !over && <button className="primary game-new" onClick={() => chooseMode(mode)}>Nouvelle partie <Icon name="arrow-right" size={16}/></button>}
+              {mode !== "online" && !over && <button className="primary game-new" onClick={() => chooseMode(mode)}>Nouvelle partie</button>}
               <button className="resign-action" disabled={over || (mode === "online" && (!connected || remoteBusy))} onClick={()=>setConfirmResign(true)}>
-                <Icon name="flag" size={17}/> Abandonner
+                Abandonner
               </button>
             </section>
           </aside>
         </main>
       )}
-      {screen !== "game" && screen !== "home" && <footer>
-        Square Chess <span>•</span> Échecs classiques
-      </footer>}
       {pgnPreview && <div className="modal" onClick={()=>setPgnPreview(false)}><div className="pgn-dialog" role="dialog" aria-modal="true" aria-label="Aperçu PGN" onClick={e=>e.stopPropagation()}><h2>Notation PGN</h2><textarea aria-label="Notation PGN" readOnly value={pgn} rows={10}/><div className="confirm-actions"><button onClick={()=>setPgnPreview(false)}>Fermer</button><button onClick={()=>copy(pgn)}>Copier</button><button className="primary" onClick={downloadPgn}>Télécharger .pgn</button></div></div></div>}
       {confirmDraw && <div className="modal" onClick={()=>setConfirmDraw(false)}><div role="dialog" aria-modal="true" aria-label="Proposition de nulle" onClick={e=>e.stopPropagation()}><h2>Convenir d’une nulle ?</h2><p>Les deux joueurs doivent être d’accord.</p><div className="confirm-actions"><button onClick={()=>setConfirmDraw(false)}>Refuser</button><button className="primary" onClick={()=>{setConfirmDraw(false);if(!endedRef.current&&!game.current.isGameOver()&&settleClock())end("Partie nulle — accord mutuel");}}>Accepter</button></div></div></div>}
       {confirmResign && <div className="modal" onClick={() => setConfirmResign(false)}><div role="dialog" aria-modal="true" aria-label="Abandonner la partie" onClick={e => e.stopPropagation()}><h2>Abandonner la partie ?</h2><p>Ce choix met fin à la partie.</p><div className="confirm-actions"><button onClick={() => setConfirmResign(false)}>Continuer</button><button className="danger" onClick={resign}>Abandonner</button></div></div></div>}

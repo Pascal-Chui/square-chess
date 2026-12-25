@@ -1,0 +1,430 @@
+/* Square Chess 0.5.5 — shared game surfaces.
+   Low, directional shadows evoke a physical key on a dark tabletop.
+   Only controls receive the key treatment; the chess squares never do. */
+:root {
+  --ink-room: #0c1520;
+  --ink-surface: #111d29;
+  --ink-raised: #1e2c3a;
+  --ivory-key: #eee2c7;
+  --key-rim: #435362;
+  --key-base: #071019;
+  --key-shadow: inset 0 1px 0 #fff1, 0 3px 0 var(--key-base), 0 10px 16px -9px #000c;
+  --key-shadow-down: inset 0 1px 4px #0005, 0 1px 0 var(--key-base), 0 4px 7px -5px #000b;
+  --surface-line: #ffffff13;
+}
+body {
+  background: var(--ink-room);
+}
+.interior-shell {
+  position: relative;
+  isolation: isolate;
+  --panel: var(--ink-surface);
+  --border: #344350;
+  --muted: #a8b5c0;
+}
+.interior-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 78% 4%, #3a3c3e50 0%, transparent 44%),
+    radial-gradient(ellipse at 15% 80%, #15283963, transparent 50%),
+    var(--ink-room);
+}
+.interior-shell header {
+  border-bottom-color: var(--surface-line);
+}
+.interior-shell .header-nav button.nav-active,
+.home-shell .header-nav button.nav-active {
+  background: #d5b77617;
+  border-color: #d5b77638;
+  color: #f0d59d;
+}
+.interior-shell h1, .interior-shell h2 {
+  color: #f6efe3;
+}
+.interior-shell .setup-card h1,
+.interior-shell .appearance-settings h1 {
+  font-size: clamp(32px,4.2vw,46px);
+  font-weight: 730;
+  letter-spacing: -.035em;
+}
+
+/* Material keys. The lower edge and soft contact shadow stay in place
+   at rest; pressing travels down by 2px instead of floating upward. */
+.shell :is(.mode-card,.resume-card,.primary,.back-link,.settings-done,.theme-option,.set-option,.resign-action,.game-new,.live-button),
+.shell :is(.choice-grid,.cadence-grid,.increment-choices,.game-actions-card,.result-actions,.tools,.confirm-actions,.choices,.join,.board-tools,.premove-actions,.game-section-nav,.online,.eval-panel,.modal,.settings-tabs,.ink-choices) button {
+  background: linear-gradient(180deg,#223140,#182634);
+  border: 1px solid var(--key-rim);
+  border-radius: 8px;
+  color: #f0eee8;
+  box-shadow: var(--key-shadow);
+  transform: none;
+  transition: background-color .12s, border-color .12s, box-shadow .10s, transform .10s;
+}
+.shell :is(.mode-card,.resume-card,.primary,.back-link,.settings-done,.theme-option,.set-option,.resign-action,.game-new,.live-button):hover:not(:disabled),
+.shell :is(.choice-grid,.cadence-grid,.increment-choices,.game-actions-card,.result-actions,.tools,.confirm-actions,.choices,.join,.board-tools,.premove-actions,.game-section-nav,.online,.eval-panel,.modal,.settings-tabs,.ink-choices) button:hover:not(:disabled) {
+  background: linear-gradient(180deg,#2c3c4b,#203040);
+  border-color: #697987;
+  transform: none;
+}
+.shell :is(.mode-card,.resume-card,.primary,.back-link,.settings-done,.theme-option,.set-option,.resign-action,.game-new,.live-button):active:not(:disabled),
+.shell :is(.choice-grid,.cadence-grid,.increment-choices,.game-actions-card,.result-actions,.tools,.confirm-actions,.choices,.join,.board-tools,.premove-actions,.game-section-nav,.online,.eval-panel,.modal,.settings-tabs,.ink-choices) button:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--key-shadow-down);
+}
+.shell :is(.primary,.mode-bot,.settings-done),
+.shell :is(.result-actions,.confirm-actions,.game-actions-card,.online,.modal) button.primary {
+  --key-rim: #e3cda2;
+  --key-base: #89764e;
+  background: linear-gradient(180deg,#f3ead7,#e7d9b8);
+  color: #19242d;
+  font-weight: 750;
+  border-color: var(--key-rim);
+}
+.shell :is(.primary,.mode-bot,.settings-done):hover:not(:disabled),
+.shell :is(.result-actions,.confirm-actions,.game-actions-card,.online,.modal) button.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg,#fcf3de,#eee0c1);
+  color: #19242d;
+  border-color: #f2dfb5;
+}
+.home-shell .mode-list { gap: 13px; }
+.home-shell .mode-card {
+  padding-inline: 14px;
+  border-radius: 9px;
+  border-color: #4d5c684d;
+}
+.home-shell .mode-bot { border-color: #e3cda2; }
+.home-shell .mode-bot .mode-subtitle { color: #38454e; }
+.home-shell .resume-card {
+  border-color: #a58c5d;
+  background: linear-gradient(180deg,#2a3845,#1e2c39);
+}
+.shell :is(.choice-grid,.cadence-grid,.increment-choices,.theme-grid,.set-grid,.settings-tabs) button[aria-pressed=true],
+.shell .board-tools button.tool-active,
+.shell .eval-panel button[aria-pressed=true] {
+  background: linear-gradient(180deg,#222b33,#34352f) !important;
+  color: #f2dbae !important;
+  border-color: #bb9d68 !important;
+  box-shadow: inset 0 1px 4px #0004, inset 0 -1px 0 #d5b7761f, 0 1px 0 #060e17;
+}
+.shell :is(.choice-grid,.cadence-grid,.increment-choices,.theme-grid,.set-grid,.settings-tabs) button[aria-pressed=true] span {
+  color: #e3c78f !important;
+}
+.shell :is(.mode-card,.resume-card,.primary,.back-link,.settings-done,.theme-option,.set-option,.resign-action,.game-new,.live-button):disabled,
+.shell :is(.choice-grid,.cadence-grid,.increment-choices,.game-actions-card,.result-actions,.tools,.confirm-actions,.choices,.join,.board-tools,.premove-actions,.game-section-nav,.online,.eval-panel,.modal,.settings-tabs,.ink-choices) button:disabled {
+  opacity: .43;
+  box-shadow: inset 0 1px 0 #fff1;
+  transform: none;
+  cursor: not-allowed;
+}
+.shell button:not(.square):focus-visible {
+  outline: 2px solid #f3d394;
+  outline-offset: 3px;
+}
+
+/* Configuration: no enclosing web-style card; the selections are the
+   dominant objects. A beveled preview rests on the same dark surface. */
+.interior-shell .setup-screen {
+  grid-template-columns: minmax(0,550px) minmax(0,450px);
+  align-items: center;
+  justify-content: center;
+  gap: clamp(32px,5vw,76px);
+  min-height: calc(100dvh - 62px);
+  padding: 32px 10px 48px;
+}
+.interior-shell .setup-card {
+  padding: 0 0 5px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.interior-shell .setup-card .back-link {
+  min-height: 36px;
+  padding: 6px 16px;
+  margin-bottom: 6px;
+  font-weight: 650;
+  color: #d9e0e4;
+}
+.interior-shell .setup-subtitle {
+  margin-bottom: 22px;
+  font-size: 14px;
+  color: #b4c0c8;
+}
+.interior-shell .setup-field {
+  margin: 21px 0 24px;
+}
+.interior-shell .setup-field h2,
+.interior-shell .appearance-settings h2 {
+  font-size: 14px;
+  font-weight: 700;
+  color: #c5cfd6;
+  margin-bottom: 11px;
+}
+.interior-shell .choice-grid,
+.interior-shell .cadence-grid,
+.interior-shell .increment-choices {
+  gap: 10px;
+}
+.interior-shell .cadence-grid button { padding-inline: 4px; }
+.interior-shell .start-button {
+  min-height: 49px;
+  margin-top: 20px;
+  font-size: 15px;
+}
+.interior-shell .setup-preview,
+.interior-shell .appearance-preview .preview-plinth {
+  background: linear-gradient(145deg,#30404b,#111c27 68%);
+  border: 1px solid #6c6150;
+  padding: 13px;
+  border-radius: 7px;
+  box-shadow: inset 0 1px 0 #c6b08750,0 5px 0 #080e15,0 28px 38px -16px #000c;
+}
+.interior-shell .preview-board {
+  border: 1px solid var(--board-frame,#ad9563);
+  border-radius: 2px;
+  box-shadow: 0 2px 2px #0007;
+}
+.interior-shell .setup-card .join input,
+.interior-shell .pgn-dialog textarea,
+.interior-shell .premove-select {
+  border-color: #40515e;
+  background: #0c1520;
+  box-shadow: inset 0 2px 6px #0004;
+}
+
+/* Settings: text categories, subtle grouped rows, and the selected
+   board displayed as a built-in preview rather than another card. */
+.interior-shell .appearance-screen {
+  gap: clamp(30px,5vw,64px);
+  padding-bottom: 46px;
+  min-height: calc(100dvh - 62px);
+}
+.interior-shell .appearance-screen.settings-game {
+  grid-template-columns: minmax(0,620px);
+}
+.interior-shell .settings-heading h1 { margin: 0; }
+.interior-shell .settings-tabs {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 9px;
+  margin: 21px 0 25px;
+}
+.interior-shell .settings-tabs button {
+  min-width: 0;
+  min-height: 44px;
+  font-size: 13px;
+}
+.interior-shell .theme-grid,
+.interior-shell .set-grid { gap: 11px; }
+.interior-shell .theme-option,
+.interior-shell .set-option { border-radius: 8px; }
+.interior-shell .set-preview {
+  background: radial-gradient(ellipse at 50% 25%,#344250,#121e2a 90%);
+  border: 1px solid #ffffff0e;
+}
+.interior-shell .settings-section .switch-group,
+.interior-shell .app-setting-card,
+.interior-shell .app-info-card {
+  border-color: #ffffff17;
+  border-radius: 8px;
+  background: #111e2a;
+  box-shadow: inset 0 1px 0 #ffffff0a,0 8px 18px -12px #0008;
+}
+.interior-shell .switch-group label + label,
+.interior-shell .app-info-card > div + div { border-top-color: #ffffff13; }
+.interior-shell .switch-group .setting-row input[type=checkbox] {
+  box-shadow: inset 0 2px 4px #0003;
+}
+.interior-shell .switch-group .setting-row input[type=checkbox]:checked {
+  background: #e0c78f;
+  border-color: #e0c78f;
+}
+.interior-shell .app-setting-card { display:flex; }
+.interior-shell .app-setting-card button { width:auto; }
+
+/* Play surface: the real board remains the main object. Information is
+   organized in one console, separated by fine rules rather than cards. */
+.interior-shell.playing .game-screen .board-frame {
+  border-color: #a58b5d;
+  border-radius: 5px;
+  background: #0c131c;
+  box-shadow: 0 3px 0 #080e16, 0 18px 28px -15px #000c;
+}
+.interior-shell.playing .game-screen .clock {
+  background: linear-gradient(180deg,#202e3a,#131e29);
+  color: #bdc9d3;
+  border: 1px solid #ffffff17;
+  border-radius: 7px;
+  box-shadow: inset 0 1px 3px #0005;
+}
+.interior-shell.playing .game-screen .clock.ticking {
+  background: linear-gradient(180deg,#f3ebd9,#e5d7b7);
+  color: #17212c;
+  border-color: #d7bd85;
+  box-shadow: inset 0 1px 0 #fff6,0 2px 0 #a18a60;
+}
+.interior-shell.playing .game-screen .avatar {
+  background: #1a2834;
+  border: 1px solid #ffffff13;
+  border-radius: 7px;
+}
+.interior-shell.playing .game-screen .board-tools {
+  background: #101b26;
+  border-color: #ffffff18;
+  border-radius: 8px;
+  padding: 3px 6px 6px;
+}
+.interior-shell.playing .board-tools button {
+  border-radius: 5px;
+  border-color: #45546180;
+  padding-inline: 6px;
+}
+.interior-shell.playing .board-tools .review-controls,
+.interior-shell.playing .board-tool-actions { gap: 4px; }
+.interior-shell.playing .board-tools .board-tool-actions button[aria-label="Tracer"] { padding-inline: 9px; }
+.interior-shell.playing .game-screen .game-sidebar {
+  background: #101b26;
+  border: 1px solid #ffffff1c;
+  border-radius: 10px;
+  box-shadow: 0 14px 24px -15px #000b;
+  gap: 0;
+  scroll-padding-top: 0;
+}
+.interior-shell.playing .game-sidebar > section.panel {
+  border: 0;
+  border-bottom: 1px solid #ffffff15;
+  border-radius: 0;
+  background: transparent;
+  padding: 16px;
+  scroll-margin-top: 54px;
+}
+.interior-shell.playing .game-sidebar > section.panel:last-child { border-bottom: 0; }
+.interior-shell.playing .game-section-nav {
+  padding: 10px 10px 12px;
+  gap: 7px;
+  background: #101b26;
+  border: 0;
+  border-bottom: 1px solid #ffffff19;
+  border-radius: 10px 10px 0 0;
+}
+.interior-shell.playing .game-section-nav button {
+  min-height: 34px;
+  font-size: 11px;
+  padding-inline: 3px;
+}
+.interior-shell.playing .game-sidebar .panel-heading h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.interior-shell.playing .game-sidebar .move-heading {
+  border-radius: 4px;
+  background: #ffffff07;
+}
+.interior-shell.playing .game-sidebar .move-row button.move-current {
+  color: #f2dfb5;
+  background: #c6a46a20;
+}
+.interior-shell.playing .game-sidebar .tools,
+.interior-shell.playing .game-sidebar .game-actions-card {
+  gap: 11px;
+}
+.interior-shell.playing .game-sidebar .result-card {
+  background: linear-gradient(145deg,#d5b77614,#101b26);
+}
+.shell .game-actions-card button.resign-action,
+.shell .modal button.danger {
+  --key-base: #210f12;
+  background: linear-gradient(180deg,#493038,#35242b);
+  border-color: #91606a;
+  color: #f3c8c8;
+  font-weight: 700;
+}
+.shell .game-actions-card button.resign-action:hover:not(:disabled),
+.shell .modal button.danger:hover:not(:disabled) {
+  background: linear-gradient(180deg,#5b3a42,#422a33);
+  border-color: #b27f82;
+}
+.interior-shell.playing .premove-actions button {
+  --key-base: #16101f;
+  background: linear-gradient(180deg,#332b45,#252137);
+  border-color: #7d61ad;
+  color: #e0d0ff;
+}
+.interior-shell.playing .ink-choices button::before { flex:none; }
+.interior-shell .modal > div,
+.interior-shell .promotion > div {
+  background: #172532;
+  border: 1px solid #8b7655;
+  border-radius: 10px;
+  box-shadow: 0 6px 0 #080f17,0 25px 44px #0007;
+}
+.interior-shell .confirm-actions { padding-bottom: 3px; }
+
+/* The navigation bar is fixed on phones; the relief never changes the
+   board's width or the safe-area spacing reserved for navigation. */
+@media (max-width: 900px) {
+  .interior-shell .setup-screen { gap: 28px; padding-inline: 4px; }
+}
+@media (max-width: 700px) {
+  .interior-shell header {
+    height: calc(56px + env(safe-area-inset-top,0px));
+    padding-top: env(safe-area-inset-top,0px);
+  }
+  .interior-shell .header-nav { background: var(--ink-room); }
+  .interior-shell .setup-screen {
+    min-height: 0;
+    flex: 1;
+    padding: 22px 3px 30px;
+    align-items: stretch;
+    justify-content: flex-start;
+  }
+  .interior-shell .setup-card h1,
+  .interior-shell .appearance-settings h1 { font-size: 32px; }
+  .interior-shell .setup-field { margin: 20px 0 23px; }
+  .interior-shell .setup-subtitle { margin-bottom: 18px; }
+  .interior-shell .appearance-screen {
+    padding: 18px 3px 30px;
+    min-height: 0;
+    gap: 14px;
+  }
+  /* Keep the live appearance preview next to the controls instead of
+     below an entire scrollable settings page. The preview is decorative. */
+  .interior-shell .appearance-screen:not(.settings-game) { display:grid; grid-template-columns:minmax(0,1fr); }
+  .interior-shell .appearance-screen:not(.settings-game) .appearance-settings { display: contents; }
+  .interior-shell .appearance-screen:not(.settings-game) .settings-heading { grid-row:1; }
+  .interior-shell .appearance-screen:not(.settings-game) .settings-tabs { grid-row:2; }
+  .interior-shell .appearance-screen:not(.settings-game) .appearance-preview {
+    grid-row:3;
+    justify-self:center;
+    max-width: min(210px, 66vw);
+    margin: 0 0 4px;
+  }
+  .interior-shell .appearance-screen:not(.settings-game) .settings-content { grid-row:4; }
+  .interior-shell .appearance-preview .preview-plinth { padding: 8px; }
+  .interior-shell .settings-tabs { margin: 3px 0 11px; gap: 8px; }
+  .interior-shell .settings-tabs button { min-height:44px;font-size:12px; }
+  .interior-shell .app-setting-card { flex-wrap:wrap; }
+  .interior-shell .app-setting-card button { margin:0; }
+  .interior-shell.playing .game-screen .game-sidebar { gap:0; }
+  .interior-shell.playing .game-sidebar > section.panel { padding: 14px 12px; }
+  .interior-shell.playing .game-section-nav button { min-height: 40px; }
+  .interior-shell.playing .board-tools { gap:5px; padding-inline:4px; }
+  .interior-shell.playing .board-tools button { padding-inline:4px; }
+}
+@media (max-width: 345px) {
+  .interior-shell.playing .game-section-nav { padding-inline:7px; gap:5px; }
+  .interior-shell.playing .game-section-nav button { font-size:10px; }
+  .interior-shell.playing .board-tools .review-controls,
+  .interior-shell.playing .board-tool-actions { gap:3px; }
+  .interior-shell.playing .board-tools .board-tool-actions button[aria-label="Tracer"] { padding-inline:5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell :is(.mode-card,.resume-card,.primary,.back-link,.settings-done,.theme-option,.set-option,.resign-action,.game-new,.live-button),
+  .shell :is(.choice-grid,.cadence-grid,.increment-choices,.game-actions-card,.result-actions,.tools,.confirm-actions,.choices,.join,.board-tools,.premove-actions,.game-section-nav,.online,.eval-panel,.modal,.settings-tabs,.ink-choices) button {
+    transition: none;
+  }
+}

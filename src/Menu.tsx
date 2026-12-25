@@ -2,7 +2,6 @@ import { levels } from "./stockfish";
 import { cadences, increments } from "./session";
 import { useState, type CSSProperties } from "react";
 import { Piece } from "./Piece";
-import { Icon } from "./Icon";
 import { version } from "../package.json";
 import {
   boards,
@@ -149,7 +148,6 @@ export function Home({
                     : "Partie locale"}
               </span>
             </div>
-            <span className="resume-arrow"><Icon name="arrow-right"/></span>
           </button>
         )}
         <div className="mode-list">
@@ -168,7 +166,6 @@ export function Home({
                 </span>
                 <span className="mode-subtitle">{o.subtitle}{o.tag ? " · " + o.tag : ""}</span>
               </span>
-              <span className="mode-arrow" aria-hidden="true"><Icon name="arrow-right"/></span>
             </button>
           ))}
         </div>
@@ -225,7 +222,7 @@ export function Setup({
     <main className="setup-screen">
       <section className="setup-card panel">
         <button className="back-link" onClick={onBack}>
-          <Icon name="arrow-left" size={16}/> Accueil
+          Accueil
         </button>
         <h1>{modeTitles[mode]}</h1>
         <p className="setup-subtitle">
@@ -278,7 +275,7 @@ export function Setup({
               {minutes > 0 && <Increment increment={increment} setIncrement={setIncrement} />}
             </div>
             <button className="primary start-button" onClick={onStart}>
-              Commencer la partie <Icon name="arrow-right" size={18}/>
+              Commencer la partie
             </button>
           </>
         ) : (
@@ -327,7 +324,7 @@ export function Setup({
           </>
         )}
       </section>
-      <section className="setup-preview">
+      <section className="setup-preview" aria-label="Aperçu de l’échiquier">
         <PreviewBoard theme={theme} />
       </section>
     </main>
@@ -375,13 +372,13 @@ export function Appearance({
         <div className="settings-heading">
           <h1>Réglages</h1>
           <button className="settings-done" onClick={onBack} title={"Retour à " + returnLabel}>
-            <Icon name="check" size={18}/> Terminé
+            Terminé
           </button>
         </div>
         <div className="settings-tabs" role="group" aria-label="Catégories de réglages">
-          <button aria-pressed={tab === "appearance"} aria-controls={tab === "appearance" ? tabId : undefined} onClick={() => setTab("appearance")}><Icon name="game" size={17}/> Apparence</button>
-          <button aria-pressed={tab === "game"} aria-controls={tab === "game" ? tabId : undefined} onClick={() => setTab("game")}><Icon name="actions" size={17}/> Jeu</button>
-          <button aria-pressed={tab === "app"} aria-controls={tab === "app" ? tabId : undefined} onClick={() => setTab("app")}><Icon name="monitor" size={17}/> Application</button>
+          <button aria-pressed={tab === "appearance"} aria-controls={tab === "appearance" ? tabId : undefined} onClick={() => setTab("appearance")}>Apparence</button>
+          <button aria-pressed={tab === "game"} aria-controls={tab === "game" ? tabId : undefined} onClick={() => setTab("game")}>Jeu</button>
+          <button aria-pressed={tab === "app"} aria-controls={tab === "app" ? tabId : undefined} onClick={() => setTab("app")}>Application</button>
         </div>
         <div id={tabId} className="settings-content">
         {tab === "appearance" ? <>
@@ -457,7 +454,6 @@ export function Appearance({
           <section className="settings-section">
             <h2>Installation</h2>
             <div className="app-setting-card">
-              <Icon name="download" size={23}/>
               <div><strong>Installer Square Chess</strong><p>Ajoutez le jeu à votre écran d’accueil ou à votre ordinateur.</p></div>
               <button className="primary" onClick={onInstall}>Installer</button>
             </div>
