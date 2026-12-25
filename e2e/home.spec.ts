@@ -11,7 +11,12 @@ async function assertArt(p:Page,mobile:boolean) {
 async function assertModes(p:Page,w:number,h:number,fixedNav:boolean) {
   await expect(p.getByRole("heading",{name:"À vous de jouer."})).toBeVisible();
   const n=(await nav(p).boundingBox())!;
-  expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBe(w);
+  // Desktop reserves the native vertical scrollbar gutter on every screen.
+  // The shell must fill all usable width and never overflow horizontally.
+  const layout=await p.evaluate(()=>({scroll:document.documentElement.scrollWidth,shell:document.querySelector(".shell")!.getBoundingClientRect().width}));
+  expect(layout.scroll).toBeLessThanOrEqual(w);
+  expect(w-layout.scroll).toBeLessThanOrEqual(20);
+  expect(layout.shell).toBeCloseTo(layout.scroll,0);
   for(const name of modeNames){
     const button=p.getByRole("button",{name});
     await expect(button).toBeVisible();

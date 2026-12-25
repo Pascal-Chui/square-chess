@@ -221,10 +221,10 @@ export function Setup({
   return (
     <main className="setup-screen">
       <section className="setup-card panel">
-        <button className="back-link" onClick={onBack}>
-          Accueil
-        </button>
-        <h1>{modeTitles[mode]}</h1>
+        <div className="screen-heading setup-heading">
+          <h1>{modeTitles[mode]}</h1>
+          <button className="back-link" onClick={onBack}>Accueil</button>
+        </div>
         <p className="setup-subtitle">
           {mode === "bot"
             ? "Choisissez votre niveau et la cadence."
@@ -369,7 +369,7 @@ export function Appearance({
   return (
     <main className={"appearance-screen" + (tab !== "appearance" ? " settings-game" : "")}>
       <section className="appearance-settings">
-        <div className="settings-heading">
+        <div className="screen-heading settings-heading">
           <h1>Réglages</h1>
           <button className="settings-done" onClick={onBack} title={"Retour à " + returnLabel}>
             Terminé

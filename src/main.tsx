@@ -11,6 +11,7 @@ import { Chess, type Square, type Color, type PieceSymbol } from "chess.js";
 import Peer, { type DataConnection } from "peerjs";
 import "./style.css";
 import "./surfaces.css";
+import "./layout.css";
 import { Board } from "./Board";
 import { appendPremove, legalPremove, needsPromotion, plannedMove, premoveLimit, projectPremoves, type Premove, type Promotion } from "./premoves";
 import { Piece } from "./Piece";
@@ -1121,7 +1122,7 @@ function App() {
   }
   return (
     <div
-      className={"shell" + (screen === "home" ? " home-shell" : " interior-shell" + (screen === "game" ? " playing" : ""))}
+      className={"shell app-frame" + (screen === "home" ? " home-shell" : " interior-shell" + (screen === "game" ? " playing" : ""))}
       style={
         {
           ...spriteStyle(pieceSet),
