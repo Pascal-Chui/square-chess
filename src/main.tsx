@@ -1120,7 +1120,7 @@ function App() {
   }
   return (
     <div
-      className={"shell" + (screen === "game" ? " playing" : "")}
+      className={"shell" + (screen === "game" ? " playing" : screen === "home" ? " home-shell" : "")}
       style={
         {
           ...spriteStyle(pieceSet),
@@ -1164,7 +1164,6 @@ function App() {
           mode={mode}
           onChoose={chooseMode}
           onResume={() => setScreen("game")}
-          theme={theme}
           onlineActive={connected}
           onlineRunning={mode === "online" && started && !over && !!minutes}
         />
@@ -1429,7 +1428,7 @@ function App() {
           </aside>
         </main>
       )}
-      {screen !== "game" && <footer>
+      {screen !== "game" && screen !== "home" && <footer>
         Square Chess <span>•</span> Échecs classiques
       </footer>}
       {pgnPreview && <div className="modal" onClick={()=>setPgnPreview(false)}><div className="pgn-dialog" role="dialog" aria-modal="true" aria-label="Aperçu PGN" onClick={e=>e.stopPropagation()}><h2>Notation PGN</h2><textarea aria-label="Notation PGN" readOnly value={pgn} rows={10}/><div className="confirm-actions"><button onClick={()=>setPgnPreview(false)}>Fermer</button><button onClick={()=>copy(pgn)}>Copier</button><button className="primary" onClick={downloadPgn}>Télécharger .pgn</button></div></div></div>}

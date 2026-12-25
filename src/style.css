@@ -2019,3 +2019,208 @@ footer {
 @media (prefers-reduced-motion:reduce) {
   .switch-group input[type=checkbox],.switch-group input[type=checkbox]::after { transition:none; }
 }
+
+
+/* V0.5.4 — the approved cinematic launch screen. The illustration is
+   decorative only; real HTML controls remain readable, usable and accessible. */
+.home-shell {
+  --home-ink: #0c1520;
+  --home-ivory: #eee2c7;
+  --home-gutter: clamp(28px, 7vw, 142px);
+  position: relative;
+  isolation: isolate;
+  max-width: none;
+  min-height: 100dvh;
+  padding: 0;
+  background: var(--home-ink);
+}
+.home-shell header {
+  position: relative;
+  z-index: 1;
+  height: calc(76px + env(safe-area-inset-top,0px));
+  padding: env(safe-area-inset-top,0px) max(28px,env(safe-area-inset-right,0px)) 0 max(28px,env(safe-area-inset-left,0px));
+  border-bottom: 1px solid #b9c8d014;
+  background: linear-gradient(180deg,#0c1520a6,transparent);
+}
+.home-shell .brand { letter-spacing: -1px; }
+.home-shell .home-screen {
+  position: static;
+  flex: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 52px var(--home-gutter) 76px;
+}
+.home-scene {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0;
+  overflow: hidden;
+}
+.home-scene picture,.home-scene img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.home-scene img {
+  object-fit: cover;
+  object-position: 60% center;
+}
+.home-scene::after {
+  position: absolute;
+  content: "";
+  inset: 0;
+  background:
+    linear-gradient(90deg,#0c1520 0%,#0c1520f2 22%,#0c1520d6 32%,#0c15206b 47%,#0c152000 65%),
+    linear-gradient(0deg,#0c15204d,transparent 20%,transparent 82%,#0c152033);
+}
+.home-shell .home-options {
+  width: min(100%, 402px);
+  min-width: 0;
+}
+.home-shell .home-heading {
+  margin: 0 0 24px;
+}
+.home-shell .home-heading h1 {
+  color: #faf4e9;
+  font-size: clamp(33px,3.5vw,48px);
+  line-height: 1.06;
+  letter-spacing: -.035em;
+  text-shadow: 0 2px 22px #0004;
+  margin: 0;
+}
+.home-shell .mode-list { gap: 10px; }
+.home-shell .mode-card {
+  min-height: 76px;
+  gap: 14px;
+  padding: 10px 16px 10px 12px;
+  border: 1px solid #8ea5b330;
+  border-radius: 9px;
+  color: #f4f0e7;
+  background: #152331e8;
+  box-shadow: 0 3px 12px #0002;
+}
+.home-shell .mode-card:hover:not(:disabled) {
+  background: #203346;
+  border-color: #a38b64;
+}
+.home-shell .mode-bot {
+  background: var(--home-ivory);
+  border-color: #ead4a6;
+  color: #18232d;
+  box-shadow: 0 4px 14px #0003;
+}
+.home-shell .mode-bot:hover:not(:disabled) {
+  background: #fff2d5;
+  border-color: #ffe5a6;
+}
+.home-shell .mode-art,
+.home-shell .mode-bot .mode-art {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  width: 47px;
+  height: 47px;
+  flex: 0 0 47px;
+}
+.home-shell .mode-art .piece { width: 100%; height: 100%; }
+.home-shell .mode-title { font-size: 18px; font-weight: 730; letter-spacing: -.02em; }
+.home-shell .mode-description { gap: 4px; }
+.home-shell .mode-subtitle { color: #adbbc7; font-size: 13px; }
+.home-shell .mode-bot .mode-subtitle { color: #394654; }
+.home-shell .mode-arrow { color: #c5ab77; }
+.home-shell .mode-bot .mode-arrow { color: #29333d; }
+.home-shell .resume-card {
+  min-height: 68px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 9px;
+  border-color: #d5b77691;
+  background: #253243ed;
+}
+.home-shell .resume-card:hover:not(:disabled) {
+  background: #334255;
+  border-color: #f0d59d;
+}
+@media (min-width: 701px) and (max-width: 1050px) {
+  .home-shell .home-options { width: min(100%, 360px); }
+  .home-scene::after {
+    background: linear-gradient(90deg,#0c1520 0%,#0c1520ee 26%,#0c1520b0 45%,#0c152000 76%);
+  }
+}
+@media (max-width: 700px) {
+  .home-shell {
+    --home-gutter: 18px;
+    padding-bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom,0px));
+  }
+  .home-shell header {
+    height: calc(56px + env(safe-area-inset-top,0px));
+    padding: env(safe-area-inset-top,0px) max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));
+  }
+  .home-shell .home-screen {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding: clamp(155px, 27dvh, 300px) max(var(--home-gutter),env(safe-area-inset-right,0px)) 26px max(var(--home-gutter),env(safe-area-inset-left,0px));
+  }
+  .home-shell .home-options { width: min(100%, 470px); }
+  .home-scene {
+    height: clamp(280px, 61dvh, 560px);
+    bottom: auto;
+  }
+  .home-scene img { object-position: center center; }
+  .home-scene::after {
+    background: linear-gradient(180deg,#0c152070 0%,#0c152000 18%,#0c152008 38%,#0c152094 68%,#0c1520 98%);
+  }
+  .home-scene.with-resume::after {
+    background: linear-gradient(180deg,#0c152070 0%,#0c152000 18%,#0c152028 36%,#0c1520bd 66%,#0c1520 90%);
+  }
+  .home-shell .home-heading { margin-bottom: 16px; }
+  .home-shell .home-heading h1 { font-size: clamp(31px,9.4vw,42px); }
+  .home-shell .mode-card { min-height: 70px; padding: 9px 13px; gap: 12px; }
+  .home-shell .mode-art,.home-shell .mode-bot .mode-art {
+    width: 42px;
+    height: 42px;
+    flex-basis: 42px;
+  }
+  .home-shell .mode-title { font-size: 17px; }
+  .home-shell .mode-subtitle { font-size: 12px; }
+  .home-shell .mode-list { gap: 9px; }
+  .home-shell .resume-card { min-height: 60px; margin-bottom: 12px; }
+  .home-shell .header-nav { background: #0c1520; }
+}
+@media (max-width: 345px) {
+  .home-shell { --home-gutter: 13px; }
+  .home-shell .home-screen { padding-top: 155px; padding-bottom: 18px; }
+  .home-shell .mode-card { min-height: 64px; }
+}
+@media (max-width:700px) and (max-height:580px) {
+  .home-shell .home-screen { padding-top: 100px; }
+}
+
+/* Portrait tablets get the same deliberate visual hierarchy without replacing
+   their desktop-style navigation bar. */
+@media (min-width: 701px) and (max-width: 1050px) and (orientation: portrait) {
+  .home-shell .home-screen {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding: clamp(260px,40dvh,460px) 28px 55px;
+  }
+  .home-shell .home-options { width: min(100%, 470px); }
+  .home-shell .home-heading h1 { font-size: 44px; }
+  .home-scene { bottom: auto; height: min(66dvh,690px); }
+  .home-scene img { object-position: center 32%; }
+  .home-scene::after {
+    background: linear-gradient(180deg,#0c152070 0%,transparent 20%,#0c15201a 44%,#0c1520b8 79%,#0c1520 100%);
+  }
+  .home-scene.with-resume::after {
+    background: linear-gradient(180deg,#0c152070 0%,transparent 20%,#0c152040 44%,#0c1520d1 75%,#0c1520 95%);
+  }
+}

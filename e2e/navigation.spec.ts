@@ -1,4 +1,6 @@
 import {test,expect,type Page} from "@playwright/test";
+import {readFileSync} from "node:fs";
+const {version}=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8"));
 const nav=(p:Page,name:string)=>p.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name,exact:true});
 const sq=(p:Page,s:string)=>p.locator('[data-square="'+s+'"]');
 const history=(p:Page)=>p.locator(".panel-heading").filter({hasText:"Historique"});
@@ -72,7 +74,7 @@ test("320px mobile has reachable navigation, organized settings and separate saf
     await p.getByLabel("Nombre maximal de premoves").selectOption("4");
     await p.getByRole("button",{name:"Application",exact:true}).tap();
     await expect(p.getByRole("button",{name:"Installer",exact:true})).toBeVisible();
-    await expect(p.getByText("0.5.3",{exact:true})).toBeVisible();
+    await expect(p.getByText(version,{exact:true})).toBeVisible();
     expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
     await p.getByRole("button",{name:"Terminé",exact:true}).tap();
     await expect(p.locator(".board")).toBeVisible();

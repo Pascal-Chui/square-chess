@@ -2,9 +2,11 @@
 
 Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivoire, onyx et or.
 
-**Version 0.5.3** · [Jouer](https://pascal-chui.github.io/square-chess/)
+**Version 0.5.4** · [Jouer](https://pascal-chui.github.io/square-chess/)
 
 ## Fonctionnalités
+
+- Accueil cinématique plein écran, illustration originale en WebP avec composition et recadrage dédiés au mobile, modes de jeu accessibles et reprise de partie conservée. Les commandes sont de vrais boutons, indépendants du décor.
 
 - Navigation permanente Accueil / Partie / Réglages, barre inférieure adaptée au mobile et retour navigateur pris en charge sans recréer la partie. Accueil avec trois modes de jeu, configuration et réglages séparés. Reprise d’une partie locale ou contre Stockfish depuis le menu, y compris après rechargement avec sa cadence, son niveau, son orientation, son historique et son temps restant.
 - Quatre thèmes d’échiquier (Royal, Forêt, Noyer, Ardoise), deux collections de pièces 2D originales (Ivoire & Or, Atelier), combinables indépendamment. Préférences conservées sur l’appareil.

@@ -18,15 +18,15 @@ const options = [
   {
     mode: "bot",
     title: "Un joueur",
-    subtitle: "Affrontez l’ordinateur",
+    subtitle: "Contre Stockfish",
     type: "n",
-    color: "w",
+    color: "b",
     tag: "",
   },
   {
     mode: "local",
     title: "Deux joueurs",
-    subtitle: "À deux, sur le même écran",
+    subtitle: "Sur le même écran",
     type: "k",
     color: "b",
     tag: "",
@@ -34,7 +34,7 @@ const options = [
   {
     mode: "online",
     title: "Multijoueur",
-    subtitle: "Invitez un ami à distance",
+    subtitle: "Jouer avec un ami",
     type: "q",
     color: "w",
     tag: "Bêta",
@@ -113,7 +113,6 @@ export function Home({
   mode,
   onChoose,
   onResume,
-  theme,
   onlineActive,
   onlineRunning,
 }: {
@@ -121,16 +120,20 @@ export function Home({
   mode: Mode;
   onChoose: (m: Mode) => void;
   onResume: () => void;
-  theme: BoardTheme;
   onlineActive: boolean;
   onlineRunning: boolean;
 }) {
   return (
     <main className="home-screen">
+      <div className={"home-scene" + (hasGame ? " with-resume" : "")} aria-hidden="true">
+        <picture>
+          <source media="(max-width: 700px), (max-width: 1050px) and (orientation: portrait)" srcSet={import.meta.env.BASE_URL + "assets/home-scene-mobile.webp"} />
+          <img src={import.meta.env.BASE_URL + "assets/home-scene.webp"} alt="" fetchPriority="high" decoding="async" />
+        </picture>
+      </div>
       <section className="home-options">
         <div className="home-heading">
           <h1>À vous de jouer.</h1>
-          <p>Choisissez votre mode de jeu.</p>
         </div>
         {hasGame && (
           <button className="resume-card" onClick={onResume}>
@@ -162,22 +165,12 @@ export function Home({
               <span className="mode-description">
                 <span className="mode-title">
                   {o.title}
-                  {o.tag && <small className="beta-tag">{o.tag}</small>}
                 </span>
-                <span className="mode-subtitle">{o.subtitle}</span>
+                <span className="mode-subtitle">{o.subtitle}{o.tag ? " · " + o.tag : ""}</span>
               </span>
               <span className="mode-arrow" aria-hidden="true"><Icon name="arrow-right"/></span>
             </button>
           ))}
-        </div>
-      </section>
-      <section className="home-preview">
-        <div className="preview-plinth">
-          <PreviewBoard theme={theme} />
-        </div>
-        <div className="preview-caption">
-          <span>Aperçu d’une position</span>
-          <span>{getBoard(theme).name}</span>
         </div>
       </section>
     </main>
