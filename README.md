@@ -71,6 +71,10 @@ git push -u origin main
 
 Dans Settings → Pages → Build and deployment, choisir **GitHub Actions**. Le workflow fourni compile, teste et déploie le site. Le dépôt public ne donne pas automatiquement un droit de modification à tous les visiteurs. Aucune clé ni aucun secret n’est requis pour cette version.
 
+### Adresse publique et référencement
+
+L’adresse publique du site est définie à un seul endroit : `SITE_URL` dans `vite.config.ts` (barre oblique finale comprise). Le build s’en sert pour l’adresse canonique, les balises d’aperçu de lien (Open Graph et Twitter), `robots.txt` et `sitemap.xml`. Le jour d’un passage à un domaine propre, il suffit de changer cette ligne. Un moteur ne lit `robots.txt` qu’à la racine d’un domaine : à l’adresse `github.io/square-chess/`, le fichier est servi mais ignoré, et le sitemap se déclare directement dans la Search Console.
+
 ## Moteur Stockfish : licence et provenance
 
 La version 19.0.2 du paquet npm `stockfish` est épinglée. Le build copie uniquement les fichiers non modifiés `stockfish-19-lite-single.js` et `stockfish-19-lite-single.wasm` (~1,8 Mo au total), la licence GPL v3 et un lien vers le code source correspondant dans `public/engine/`. L'interface Square Chess communique avec ce programme distinct par messages UCI ; le moteur Stockfish reste sous GPL v3.
