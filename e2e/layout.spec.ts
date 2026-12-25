@@ -55,6 +55,7 @@ test("the home chrome and left guide remain exactly aligned on desktop and portr
       await p.locator('[data-square="e4"]').click();
       await checkSettings(p,home,left);
       await nav(p,"Partie").click();
+      await p.locator(".history-current button").click();
       await assertFrame(p,home,left,".game-area");
       await expect(p.locator('[data-square="e4"] .piece-slot')).toHaveCount(1);
       await nav(p,"Accueil").click();
@@ -85,6 +86,7 @@ test("phone chrome stays fixed for every screen and when scrolling to game actio
       afterScroll.forEach((r,i)=>sameRect(r,home[i]));
       await checkSettings(p,home,left);
       await nav(p,"Partie").tap();
+      await p.locator(".history-current button").tap();
       await assertFrame(p,home,left,".game-area");
     }finally{await c.close();}
   }

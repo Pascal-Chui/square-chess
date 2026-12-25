@@ -25,11 +25,14 @@ test("index.html porte les balises d'aperçu de lien et l'adresse canonique", ()
   ]) assert.ok(html.includes(tag), tag);
 });
 
-test("l'accueil a un texte lisible sans JavaScript dans la racine React", () => {
-  const root = html.match(/<div id="root">([\s\S]*?)<\/div>\s*<script/)?.[1] ?? "";
-  assert.match(root, /<h1>Square Chess<\/h1>/);
-  assert.match(root, /<noscript>/);
-  assert.ok(root.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length > 60);
+test("la racine React est vide avant démarrage et le secours est réservé à noscript", () => {
+  const root = html.match(/<div id="root">([\s\S]*?)<\/div>/)?.[1];
+  assert.equal(root?.trim(), "");
+  const fallback = html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] ?? "";
+  assert.match(fallback, /<h1>Square Chess<\/h1>/);
+  assert.match(fallback, /Activez-le dans votre navigateur pour jouer/);
+  assert.ok(fallback.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length > 60);
+  assert.match(html, /html\s*\{\s*background:\s*#101923/);
 });
 
 test("l'adresse publique est définie à un seul endroit, avec une barre oblique finale", () => {

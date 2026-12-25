@@ -17,6 +17,7 @@ test("language changes instantly and preserves an actual game, PGN and reload",a
   await sq(page,"e2").click();await sq(page,"e4").click();
   await english(page);
   await page.getByRole("navigation").getByRole("button",{name:"Game",exact:true}).click();
+  await page.locator(".history-current button").click();
   await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
   await expect(page.getByText("Black to move",{exact:true})).toBeVisible();
   await expect(page.locator(".opening-name")).toHaveText("King’s Pawn Opening");
@@ -124,6 +125,7 @@ for (const l of additionalLocales) {
       await expect(page.getByRole("combobox",{name:l.language,exact:true})).toHaveValue(l.locale);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
       await page.getByRole("navigation").getByRole("button",{name:l.game,exact:true}).tap();
+      await page.locator(".history-current button").tap();
       await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
       await expect(sq(page,"e4")).toHaveAttribute("aria-label",new RegExp(l.pawn));
       await expect(page.getByText(l.turn,{exact:true})).toBeVisible();

@@ -1,4 +1,5 @@
 import React, {
+  lazy, Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -21,6 +22,8 @@ import { Piece } from "./Piece";
 import { inkColors, type InkColor } from "./annotations";
 import { clockRuns, storedSession, saveSession, type LocalSession, validCadence, setupPreference, saveSetupPreference } from "./session";
 import { storage, storageKeys } from "./storage";
+import { captureArchivedGame, localGameId, onlineGameId } from "./history/archive";
+import { saveArchivedGame } from "./history/repository";
 import { tickClock, incrementClock, type ClockPair } from "./domain/clock";
 import { snapshotPosition, restorePosition, applyLegalMove } from "./domain/game";
 import { decodeDirectMessage, type Wire } from "./multiplayer/direct-protocol";
@@ -59,10 +62,17 @@ function savedPremoveLimit() {
 }
 type Time = ClockPair;
 const base = import.meta.env.BASE_URL;
+const HistoryPage = lazy(()=>import("./history/HistoryPage").then(m=>({default:m.HistoryPage})));
 function App() {
   const {t,locale} = useI18n();
   const [saved] = useState(storedSession);
   const [retainedRoom] = useState(readRoom);
+  const [initialGameId] = useState(()=>retainedRoom?onlineGameId(retainedRoom.code,retainedRoom.color):saved?.gameId??localGameId());
+  const gameIdRef=useRef(initialGameId);
+  const archivedFinishedId=useRef<string|null>(null);
+  const archiveTransition=useRef(false);
+  const [archiveRevision,setArchiveRevision]=useState(0);
+  const [librarySelected,setLibrarySelected]=useState<string|null>(null);
   const [serverSession, setServerSession] = useState<RoomSession | null>(retainedRoom);
   const [serverEndpoint, setServerEndpoint] = useState<string | null>(null);
   const [remotePhase, setRemotePhase] = useState<"connecting"|"waiting"|"active"|"finished"|"error">("connecting");
@@ -319,13 +329,44 @@ function App() {
       const savedOutcome = resolveOutcome(game.current,endedRef.current);
       const session: LocalSession = { version: 1, mode, pgn: position.pgn,
         minutes, increment, depth, flip, clock: clockRef.current, clockHistory:clockHistory.current, started: startedRef.current,
-        ended: legacyEnded(savedOutcome), schemaVersion: 2, outcome: savedOutcome };
+        ended: legacyEnded(savedOutcome), schemaVersion: 2, outcome: savedOutcome, gameId:gameIdRef.current };
       saveSession(session);
     };
     save();
     window.addEventListener("pagehide", save);
     return () => window.removeEventListener("pagehide", save);
   }, [hasGame, mode, rev, minutes, increment, depth, flip, started, ended, Math.ceil(clock[0]), Math.ceil(clock[1])]);
+  // Save only a snapshot of the actual game, never review position, credentials or
+  // a speculative premove. A stable ID makes terminal saves and replacements idempotent.
+  async function archiveCurrent(includeUnfinished:boolean):Promise<boolean> {
+    if(!hasGame)return true;
+    try {
+      const record=captureArchivedGame(game.current,{
+        id:gameIdRef.current,mode:modeRef.current,minutes:minutesRef.current,increment:incrementRef.current,depth,
+        color:modeRef.current==="online"?(roleRef.current==="guest"?"b":"w"):modeRef.current==="bot"?"w":null,
+        ended:endedRef.current,includeUnfinished
+      });
+      if(!record)return true;
+      await saveArchivedGame(record);
+      setArchiveRevision(n=>n+1);
+      return true;
+    }catch{
+      setNotice(message("archive.saveFailed"));return false;
+    }
+  }
+  // Record completed games promptly, including results received while in menus.
+  useEffect(()=>{
+    if(!hasGame||!over||archivedFinishedId.current===gameIdRef.current)return;
+    const id=gameIdRef.current;archivedFinishedId.current=id;
+    void archiveCurrent(false);
+  },[hasGame,over,rev,ended,mode]);
+  // Do not replace a played game if its archival transaction failed.
+  async function archiveBeforeTransition(includeUnfinished=true) {
+    if(archiveTransition.current)return false;
+    archiveTransition.current=true;
+    try{return await archiveCurrent(includeUnfinished);}
+    finally{archiveTransition.current=false;}
+  }
   function timeSet(v: Time) {
     clockRef.current = v;
     setClock(v);
@@ -447,7 +488,8 @@ function App() {
       conn.current.send(msg);
     }
   }
-  function reset(next = minutesRef.current) {
+  function reset(next = minutesRef.current,id=localGameId()) {
+    gameIdRef.current=id;
     clearPremoves(); clearDirectPending();
     botWorker.current?.terminate();
     botWorker.current = null;
@@ -484,11 +526,13 @@ function App() {
     setRoom("");
     setOnlineStatus(null);
   }
-  function leaveRoom() {
+  async function leaveRoom() {
+    if(!(await archiveBeforeTransition()))return false;
     disconnect();
     setConfirmForget(false);
     const local = storedSession();
     if (local) {
+      gameIdRef.current=local.gameId??localGameId();
       const restored = new Chess();
       if (local.pgn) restored.loadPgn(local.pgn);
       game.current = restored; modeRef.current = local.mode; setMode(local.mode);
@@ -500,13 +544,18 @@ function App() {
       setHasGame(true); render();
     } else setHasGame(false);
     goHome();
+    return true;
   }
-  function chooseMode(m: Mode) {
+  async function chooseMode(m: Mode) {
     if (activeRoom) {
       setNotice(message("net.leaveFirst"));
       setScreen("game");
       return;
     }
+    // If a local game was retained during an online match, restore it before
+    // configuring another local game. Starting then uses the normal archive
+    // and replacement confirmation instead of silently overwriting the backup.
+    if(hasGame && mode==="online" && m!=="online" && !(await leaveRoom()))return;
     clearPremoves(); setPromo(null);
     const preference = setupPreference(m);
     setSetupMinutes(preference.minutes); setSetupIncrement(preference.increment); setSetupDepth(preference.depth);
@@ -519,7 +568,8 @@ function App() {
     if (gameInProgress) { setConfirmReplace(true); return; }
     beginGame();
   }
-  function beginGame() {
+  async function beginGame() {
+    if(!(await archiveBeforeTransition()))return;
     setConfirmReplace(false);
     disconnect();
     modeRef.current = setupMode;
@@ -536,15 +586,20 @@ function App() {
   useEffect(() => {
     if (screen==="setup") saveSetupPreference(setupMode,{minutes:setupMinutes,increment:setupMinutes ? setupIncrement:0,depth:setupDepth});
   },[screen,setupMode,setupMinutes,setupIncrement,setupDepth]);
-  function replay() {
+  async function replay() {
     if (!over) return;
-    if (mode==="online") { leaveRoom(); setSetupMinutes(minutes); setSetupIncrement(increment); setScreen("setup","online"); return; }
-    reset(minutes); setScreen("game");
+    if (mode==="online") { if(await leaveRoom()){setSetupMinutes(minutes);setSetupIncrement(increment);setScreen("setup","online");}return; }
+    if(!(await archiveBeforeTransition()))return;
+    reset(minutes);setScreen("game");
   }
   function openAppearance() {
     if (screen === "appearance") return;
     clearPremoves(); setPromo(null);
     setScreen("appearance");
+  }
+  function openLibrary(){
+    setLibrarySelected(null);
+    setScreen("library");
   }
   function goHome() {
     clearPremoves();
@@ -792,10 +847,11 @@ function App() {
     setFlip(!asHost); setRoom(session.code); setOnlineStatus(message("net.connectServer"));
     minutesRef.current = setupMinutes; setMinutes(setupMinutes);
     incrementRef.current=setupMinutes?setupIncrement:0;setIncrement(incrementRef.current);
-    reset(setupMinutes); setHasGame(true); setScreen("game");
+    reset(setupMinutes,onlineGameId(session.code,session.color)); setHasGame(true); setScreen("game");
   }
-  function openRoom(asHost: boolean) {
+  async function openRoom(asHost: boolean) {
     if (serverEndpoint === null) { setNotice(message("net.checkServer")); return; }
+    if (modeRef.current==="online" && !(await archiveBeforeTransition())) return;
     if (asHost && serverEndpoint || !asHost && serverCode(join.trim().toLowerCase()) && serverEndpoint) {
       openPersistentRoom(asHost,serverEndpoint); return;
     }
@@ -818,7 +874,7 @@ function App() {
     minutesRef.current = setupMinutes;
     setMinutes(setupMinutes);
     incrementRef.current=setupMinutes?setupIncrement:0;setIncrement(incrementRef.current);
-    reset(setupMinutes);
+    reset(setupMinutes,onlineGameId(code,asHost?"w":"b"));
     setHasGame(true);
     setScreen("game");
     const p = asHost ? new Peer("square-chess-" + code) : new Peer();
@@ -1123,7 +1179,7 @@ function App() {
           <button className={screen === "home" || screen === "setup" ? "nav-active" : ""} aria-current={screen === "home" || screen === "setup" ? "page" : undefined} onClick={goHome} aria-label={t("nav.home")}>
             <Icon name="home"/><span>{t("nav.home")}</span>
           </button>
-          <button className={screen === "game" ? "nav-active" : ""} aria-current={screen === "game" ? "page" : undefined} disabled={!hasGame} onClick={()=>setScreen("game")} aria-label={t("nav.game")} title={hasGame ? t("home.resume") : t("nav.noGame")}>
+          <button className={screen === "game" || screen === "library" ? "nav-active" : ""} aria-current={screen === "game" || screen === "library" ? "page" : undefined} onClick={openLibrary} aria-label={t("nav.game")} title={t("archive.title")}>
             <Icon name="game"/><span>{t("nav.game")}</span>{hasGame && screen !== "game" && !over && <i className="nav-resume-dot" aria-hidden="true"/>}
           </button>
           <button className={screen === "appearance" ? "nav-active" : ""} aria-current={screen === "appearance" ? "page" : undefined} onClick={openAppearance} aria-label={t("nav.settings")}>
@@ -1140,6 +1196,13 @@ function App() {
           onlineActive={connected}
           onlineRunning={mode === "online" && started && !over && !!minutes}
         />
+      )}
+      {screen === "library" && (
+        <Suspense fallback={<main className="history-screen" role="status">{t("archive.loading")}</main>}>
+          <HistoryPage current={hasGame?{id:gameIdRef.current,mode,over,outcome:resolveOutcome(game.current,ended),moveCount:moves.length,minutes,increment,depth}:null}
+            revision={archiveRevision} onResume={()=>setScreen("game")} onNew={goHome}
+            selectedId={librarySelected} onSelect={setLibrarySelected} showCoordinates={showCoordinates}/>
+        </Suspense>
       )}
       {screen === "setup" && (
         <Setup

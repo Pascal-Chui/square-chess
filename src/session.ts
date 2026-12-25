@@ -17,6 +17,7 @@ export type LocalSession = {
   ended: string;
   // Additive migration: legacy clients retain version:1 and the French ended field.
   schemaVersion?: 2;
+  gameId?: string;
   outcome?: GameOutcome | null;
 };
 export const cadences = [0, 1, 3, 5, 10, 15, 30];
@@ -40,6 +41,7 @@ export function decodeSession(raw: string | null): LocalSession | null {
   try {
     const s = JSON.parse(raw) as LocalSession;
     if (s.version !== 1 || (s.schemaVersion !== undefined && s.schemaVersion !== 2) ||
+      (s.gameId !== undefined && (typeof s.gameId !== "string" || !/^local:[0-9a-f-]{36}$/i.test(s.gameId))) ||
       (s.outcome !== undefined && s.outcome !== null && !isGameOutcome(s.outcome)) || !["bot", "local"].includes(s.mode) ||
       !validCadence(s.minutes,s.increment ?? 0) || !Number.isInteger(s.depth) || s.depth < 0 || s.depth > 5 ||
       !Array.isArray(s.clock) || s.clock.length !== 2 ||

@@ -136,6 +136,7 @@ test("starting a new game asks before replacing a game in progress",async({page}
   await dialog.getByRole("button",{name:"Garder ma partie"}).click();
   await expect(dialog).toHaveCount(0);
   await page.getByRole("button",{name:"Partie",exact:true}).click();
+  await page.locator(".history-current button").click();
   await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
   await page.getByRole("button",{name:"Nouvelle partie",exact:true}).click();
   await page.getByRole("button",{name:/Commencer la partie/}).click();
