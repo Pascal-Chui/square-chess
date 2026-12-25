@@ -13,7 +13,10 @@ async function startLocal(p:Page) {
 test("navigation, settings return, browser Back/Forward and resume preserve a real game",async({page})=>{
   await page.goto("./");
   await expect(nav(page,"Accueil")).toHaveAttribute("aria-current","page");
-  await expect(nav(page,"Partie")).toBeDisabled();
+  await expect(nav(page,"Partie")).toBeEnabled();
+  await nav(page,"Partie").click();
+  await expect(page.getByText("Aucune partie archivée.")).toBeVisible();
+  await nav(page,"Accueil").click();
   await page.getByRole("button",{name:/Un joueur/}).click();
   await page.getByRole("button",{name:"Expert",exact:true}).click();
   await page.getByRole("button",{name:"5 min",exact:true}).click();
@@ -40,11 +43,13 @@ test("navigation, settings return, browser Back/Forward and resume preserve a re
   await page.getByRole("button",{name:"Jeu",exact:true}).click();
   await page.getByLabel("Coordonnées de l’échiquier").uncheck();
   await nav(page,"Partie").click();
+  await page.locator(".history-current button").click();
   await expect(history(page)).toContainText("1 coup");
   await expect(sq(page,"e4").locator(".piece-slot")).toHaveCount(1);
   await nav(page,"Accueil").click();
   await expect(nav(page,"Partie")).toBeEnabled();
   await nav(page,"Partie").click();
+  await page.locator(".history-current button").click();
   await expect(history(page)).toContainText("1 coup");
   await expect(page.locator(".board .rank,.board .file")).toHaveCount(0);
 });
@@ -77,6 +82,7 @@ test("320px mobile has reachable navigation, organized settings and separate saf
     await expect(p.getByText(version,{exact:true})).toBeVisible();
     expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
     await nav(p,"Partie").tap();
+    await p.locator(".history-current button").tap();
     await expect(p.locator(".board")).toBeVisible();
     await nav(p,"Réglages").tap();await p.getByRole("button",{name:"Jeu",exact:true}).tap();
     await expect(p.getByLabel("Nombre maximal de premoves")).toHaveValue("4");
@@ -102,6 +108,7 @@ test("browser history cannot reopen a setup over an active online room",async({b
     await expect(a.getByRole("button",{name:"Créer un salon privé"})).toHaveCount(0);
     await nav(a,"Accueil").click();
     await nav(a,"Partie").click();
+    await a.locator(".history-current button").click();
     await expect(a.getByText("Partie synchronisée",{exact:true})).toBeVisible();
     await expect(history(a)).toContainText("1 coup");
   }finally{await ac.close();await bc.close();}

@@ -2,9 +2,13 @@
 
 Un jeu d'échecs 2D indépendant, en français, anglais, espagnol, italien, portugais (Brésil) et allemand, avec une identité originale ivoire, onyx et or.
 
-**Version 0.6.0** · [Jouer](https://pascal-chui.github.io/square-chess/)
+**Version 0.7.0** · [Jouer](https://pascal-chui.github.io/square-chess/)
 
 ## Fonctionnalités
+
+- Démarrage sur un fond sombre uniforme, sans affichage intermédiaire du texte de secours SEO. Le contenu de secours reste lisible lorsque JavaScript est désactivé ; les métadonnées et aperçus de partage restent présents.
+
+- **Mes parties (V0.7.0)** : l’onglet Partie ouvre la bibliothèque, même sans partie en cours. Reprise de la session active, historique filtrable (Stockfish, jeu local, multijoueur), résultats, cadence, consultation indépendante et export PGN. Les résumés sont chargés par lots de 12 et les coups uniquement à l’ouverture d’une archive. Voir [architecture de l’historique](docs/history.md).
 
 - Navigation sans commandes redondantes : les réglages s’appliquent immédiatement, la navigation principale reste le seul moyen de choisir une destination. Barres de défilement fines et sombres ; aperçu d’échiquier issu de coups légaux.
 
@@ -88,7 +92,7 @@ La version 19.0.2 du paquet npm `stockfish` est épinglée. Le build copie uniqu
 
 - Stockfish 19 Lite utilise un réseau neuronal réduit à un seul thread pour s'adapter aux hébergements statiques et aux mobiles. Sa force dépend de l'appareil, du niveau et du temps de calcul. Les navigateurs modernes avec WebAssembly sont requis. En cas d'erreur du moteur, le jeu indique l'échec et propose une nouvelle tentative ; aucune IA faible de remplacement n'est utilisée.
 - Le chronomètre n'est pas un arbitre FIDE certifié ; l'expiration du temps est simplifiée, et l’annulation restaure les horloges des coups disposant d’un instantané. Les sauvegardes antérieures à la V0.5.1 peuvent ne pas comporter ces instantanés.
-- Square Chess sauvegarde une partie hors ligne en cours sur l’appareil (mode, PGN, niveau, cadence, orientation, temps restant et résultat). Les anciennes sauvegardes PGN n’incluaient pas ces réglages et sont importées comme parties locales. Le temps local/ordinateur est suspendu dans les menus.
+- Square Chess conserve une partie hors ligne en cours et archive les parties terminées sur l’appareil (mode, PGN, niveau, cadence, orientation, temps restant et résultat). Les anciennes sauvegardes PGN n’incluaient pas ces réglages et sont importées comme parties locales. Le temps local/ordinateur est suspendu dans les menus.
 - Avec le serveur activé, le chronomètre commence lorsque les deux places sont occupées. Le temps est déduit des horodatages du serveur, même sans navigateurs ouverts ; le résultat d'une expiration est matérialisé au prochain accès. Hors connexion, le navigateur affiche une estimation et interdit les coups jusqu'à la resynchronisation. La reprise automatique dépend du secret local ; effacer le stockage ou changer d'appareil perd l'accès. Les salons sont conservés sept jours depuis leur dernière modification (nettoyage à la création d'un nouveau salon).
 - En mode direct de secours, le chronomètre reste détenu par l'hôte ; fermer son navigateur peut interrompre la partie. Ce mode ne promet pas de reprise persistante.
 - Les premoves sont privés, non persistants et ne sont pas envoyés à l'adversaire. La file est vidée à la fin de la partie, lors de l'annulation d'un coup réel, d'une déconnexion, d'une erreur moteur, d'un changement de partie ou d'une sortie du direct (accueil, historique, réglages). La projection suppose des réponses adverses inconnues : elle ne garantit pas qu'une capture, un roque ou un déplacement soit légal au tour suivant. Une promotion non encore choisie est annulée si la position change. Sur serveur, le polling passe de 900 à 400 ms lorsqu’une file est active au premier plan ; l’exécution part dès que la réponse adverse est synchronisée ; le chronomètre serveur reste l’arbitre, sans temps artificiellement gratuit.

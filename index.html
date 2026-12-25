@@ -42,8 +42,16 @@
     <link rel="icon" href="./assets/icon.png" />
     <link rel="apple-touch-icon" href="./assets/icon.png" />
     <style>
-      /* Texte d'accueil lisible sans JavaScript. React le remplace dès que l'app démarre. */
+      /* Même fond que la PWA, dès le premier rendu et avant le chargement de React. */
+      html {
+        background: #101923;
+      }
+      body {
+        margin: 0;
+      }
+      /* Texte d’accueil réservé aux navigateurs sans JavaScript. */
       .seo-intro {
+        display: block;
         max-width: 42rem;
         margin: 0 auto;
         padding: 12vh 1.5rem 3rem;
@@ -66,7 +74,8 @@
     </style>
   </head>
   <body>
-    <div id="root">
+    <div id="root"></div>
+    <noscript>
       <main class="seo-intro">
         <h1>Square Chess</h1>
         <p>
@@ -87,14 +96,12 @@
           <li>Revue de la partie coup par coup et export au format PGN.</li>
           <li>Application installable sur ordinateur et sur téléphone.</li>
         </ul>
-        <noscript>
-          <p>
-            Square Chess a besoin de JavaScript pour afficher l’échiquier.
-            Activez-le dans votre navigateur pour jouer.
-          </p>
-        </noscript>
+        <p>
+          Square Chess a besoin de JavaScript pour afficher l’échiquier.
+          Activez-le dans votre navigateur pour jouer.
+        </p>
       </main>
-    </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

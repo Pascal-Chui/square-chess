@@ -86,3 +86,38 @@ test("a failed artwork request never blocks the menu",async({browser})=>{
     await expect(p.getByRole("heading",{name:"Deux joueurs",exact:true})).toBeVisible();
   }finally{await c.close();}
 });
+
+
+test("cold mobile start never flashes fallback copy while the React bundle is delayed",async({browser})=>{
+  const c=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,serviceWorkers:"block"});
+  let release=()=>{};
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  try{
+    let intercepted=false;
+    await c.route(/\/assets\/index-[^/]+\.js$/,async route=>{
+      intercepted=true;
+      await gate;
+      await route.continue();
+    });
+    const p=await c.newPage();
+    await p.goto("./",{waitUntil:"commit"});
+    await expect.poll(()=>intercepted).toBe(true);
+    await expect(p.locator("#root")).toBeAttached();
+    await expect(p.locator("#root")).toBeEmpty();
+    await expect(p.locator(".seo-intro")).toHaveCount(0);
+    expect(await p.evaluate(()=>getComputedStyle(document.documentElement).backgroundColor)).toBe("rgb(16, 25, 35)");
+    release();
+    await expect(p.getByRole("heading",{name:"À vous de jouer."})).toBeVisible();
+    await expect(p.getByRole("button",{name:/Deux joueurs/})).toBeVisible();
+  }finally{release();await c.close();}
+});
+
+test("JavaScript disabled still exposes the accessible fallback and instructions",async({browser})=>{
+  const c=await browser.newContext({javaScriptEnabled:false,viewport:{width:390,height:844}});
+  try{
+    const p=await c.newPage();await p.goto("./");
+    await expect(p.getByRole("heading",{name:"Square Chess",exact:true})).toBeVisible();
+    await expect(p.getByText(/Activez-le dans votre navigateur pour jouer/)).toBeVisible();
+    await expect(p.locator("#root")).toBeEmpty();
+  }finally{await c.close();}
+});

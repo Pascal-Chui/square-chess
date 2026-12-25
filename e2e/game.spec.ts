@@ -58,6 +58,7 @@ test("theme and pieces persist; menu resumes the existing game", async ({
   await page.getByRole("button", { name: "Forêt" }).click();
   await page.getByRole("button", { name: "Atelier" }).click();
   await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:"Partie",exact:true}).click();
+  await page.locator(".history-current button").click();
   await expect(sq(page, "e4").locator(".piece-slot")).toHaveCount(1);
   await expect(sq(page, "a8")).toHaveCSS(
     "background-color",
@@ -174,6 +175,7 @@ test("touch layout uses almost the full screen with both piece collections", asy
   await page.getByRole("navigation").getByRole("button", { name: "Réglages" }).click();
   await page.getByRole("button", { name: "Atelier" }).click();
   await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:"Partie",exact:true}).click();
+  await page.locator(".history-current button").click();
   const atelier = await king.evaluate(e => getComputedStyle(e).backgroundPosition);
   expect(royal).not.toEqual(atelier);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -282,6 +284,7 @@ test("settings disable board marks, coordinates and last-move highlight; resign 
   await page.getByLabel("Coordonnées de l’échiquier").uncheck();
   await page.getByLabel("Surligner le dernier coup").uncheck();
   await page.getByRole("navigation",{name:"Navigation principale"}).getByRole("button",{name:"Partie",exact:true}).click();
+  await page.locator(".history-current button").click();
   await expect(page.getByRole("button",{name:"Tracer",exact:true})).toHaveCount(0);
   await expect(page.locator(".board .rank,.board .file")).toHaveCount(0);
   await sq(page,"d2").click(); await sq(page,"d4").click();

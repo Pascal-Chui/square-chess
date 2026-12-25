@@ -1,5 +1,5 @@
 import type { Mode } from "./Menu";
-export type Screen = "home" | "setup" | "game" | "appearance";
+export type Screen = "home" | "setup" | "game" | "library" | "appearance";
 type ReturnScreen = Exclude<Screen, "appearance">;
 export type Route = { screen: Screen; setupMode: Mode; returnTo: ReturnScreen };
 export type HistoryEntry = { route: Route; previous: Route | null };
@@ -11,9 +11,9 @@ export const initialRoute = (invite: boolean, retainedRoom: boolean): Route => (
 export function readRoute(value: unknown): Route | null {
   if (!value || typeof value !== "object") return null;
   const r = value as Route;
-  if (!["home","setup","game","appearance"].includes(r.screen) ||
+  if (!["home","setup","game","library","appearance"].includes(r.screen) ||
       !["bot","local","online"].includes(r.setupMode) ||
-      !["home","setup","game"].includes(r.returnTo)) return null;
+      !["home","setup","game","library"].includes(r.returnTo)) return null;
   return { screen:r.screen, setupMode:r.setupMode, returnTo:r.returnTo };
 }
 export function readEntry(value: unknown): HistoryEntry | null {
