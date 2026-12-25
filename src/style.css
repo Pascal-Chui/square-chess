@@ -2225,3 +2225,25 @@ footer {
     background: linear-gradient(180deg,#0c152070 0%,transparent 20%,#0c152040 44%,#0c1520d1 75%,#0c1520 95%);
   }
 }
+/* End-of-game announcement shown over the board when a game finishes on screen. */
+.result-banner {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  place-items: center;
+  padding: 15px;
+  background: #09121c99;
+}
+.result-banner > div {
+  width: min(320px, 100%);
+  padding: 18px 20px;
+  border: 1px solid #9e8558;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #253544, #182430);
+  box-shadow: 0 12px 36px #0009;
+  text-align: center;
+}
+.result-banner h2 { color: #f4e4c5; font-size: 22px; margin: 6px 0 4px; }
+.result-banner p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.result-banner .result-actions { grid-template-columns: 1fr 1fr; }
