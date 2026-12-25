@@ -8,7 +8,9 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Chess, type Square, type PieceSymbol, type Color } from "chess.js";
-import { Piece, names } from "./Piece";
+import { Piece } from "./Piece";
+import { pieceLabel } from "./i18n/messages";
+import { useI18n } from "./i18n/I18nProvider";
 import { arrowGeometry, inkColors, point, toggleMark, type Mark, type InkColor } from "./annotations";
 import { canPlan, projectPremoves, type Premove } from "./premoves";
 const files = "abcdefgh";
@@ -63,6 +65,7 @@ export const Board = memo(function Board({
   showCoordinates, highlightLast, drawEnabled, drawMode, ink, clearToken,
   onMove,
 }: Props) {
+  const {t,locale} = useI18n();
   const chess = useMemo(() => new Chess(fen), [fen]);
   const inCheck = chess.isCheck();
   const projection = useMemo(() => premoveColor
@@ -77,6 +80,7 @@ export const Board = memo(function Board({
     anchorRef.current = square;
     setAnchor(square);
   }
+  const [focusSquare, setFocusSquare] = useState<Square>(flip ? "h1" : "a8");
   const [selected, setSelected] = useState<Square | null>(null);
   const selectedRef = useRef<Square | null>(null);
   const [dragging, setDragging] = useState<{
@@ -264,7 +268,9 @@ export const Board = memo(function Board({
     <div
       ref={boardRef}
       className={"board " + (dragging ? "dragging" : "") + (drawMode ? " drawing" : "")}
-      aria-label="Échiquier"
+      role="group"
+      dir="ltr"
+      aria-label={t("settings.board")}
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
       onPointerUp={pointerEnd}
@@ -290,12 +296,13 @@ export const Board = memo(function Board({
             key={s}
             type="button"
             data-square={s}
+            tabIndex={focusSquare === s ? 0 : -1}
+            onFocus={()=>setFocusSquare(s)}
             aria-label={
-              s +
-              (p ? " " + names[p.type] : "") +
-              (hint ? " déplacement possible" : "") +
-              (planned && p ? " projeté" : "") +
-              (destinations.length ? " · premoves " + destinations.join(", ") : "")
+              s + " " + (p ? pieceLabel(locale,p.color,p.type) : t("board.empty")) +
+              (hint ? " · " + t("board.legal") : "") +
+              (planned && p ? " · " + t("board.projected") : "") +
+              (destinations.length ? " · " + t("board.premoves",{numbers:destinations.join(", ")}) : "")
             }
             aria-pressed={selected === s}
             className={[
@@ -314,7 +321,16 @@ export const Board = memo(function Board({
               if (e.detail === 0) { if (drawMode && drawEnabled) drawingTap(s); else tap(s); }
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") { select(null); setDrawAnchor(null); setMarks([]); }
+              if (e.key === "Escape") { select(null); setDrawAnchor(null); setMarks([]); return; }
+              const direction = {ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[-1,0],ArrowDown:[1,0]}[e.key];
+              if (!direction || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+              e.preventDefault();
+              e.stopPropagation(); // Board navigation must not rewind game history.
+              const nr = r + direction[0], nc = c + direction[1];
+              if (nr < 0 || nr > 7 || nc < 0 || nc > 7) return;
+              const target = (files[flip ? 7-nc : nc] + (flip ? nr+1 : 8-nr)) as Square;
+              setFocusSquare(target);
+              boardRef.current?.querySelector<HTMLElement>(`[data-square="${target}"]`)?.focus({preventScroll:true});
             }}
           >
             {showCoordinates && c === 0 && <span className="rank">{rank}</span>}

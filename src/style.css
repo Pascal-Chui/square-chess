@@ -9,10 +9,6 @@
   color: #eef0f2;
   background: #101923;
   font-synthesis: none;
-  --gold: #d5b776;
-  --muted: #91a2b1;
-  --panel: #17232f;
-  --border: #28394a;
 }
 * {
   box-sizing: border-box;
@@ -640,12 +636,6 @@ footer span {
 }
 
 /* V0.2 application navigation and screens */
-:root {
-  --gold: #d5b776;
-  --muted: #98a9b9;
-  --panel: #17232f;
-  --border: #2c3d4e;
-}
 body {
   background: radial-gradient(ellipse at 80% 0%, #1d2b3c 0%, #101923 42%);
   -webkit-tap-highlight-color: transparent;

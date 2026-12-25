@@ -1,13 +1,7 @@
 import type { Color, PieceSymbol } from "chess.js";
 import type { CSSProperties } from "react";
-export const names: Record<PieceSymbol, string> = {
-  k: "Roi",
-  q: "Dame",
-  b: "Fou",
-  n: "Cavalier",
-  r: "Tour",
-  p: "Pion",
-};
+import { useI18n } from "./i18n/I18nProvider";
+import { pieceLabel } from "./i18n/messages";
 const glyph: Record<PieceSymbol, string> = {
   k: "♚",
   q: "♛",
@@ -17,11 +11,12 @@ const glyph: Record<PieceSymbol, string> = {
   p: "♟",
 };
 export function Piece({ color, type }: { color: Color; type: PieceSymbol }) {
+  const {locale} = useI18n();
   return (
     <span
       className={"piece " + color}
       role="img"
-      aria-label={names[type] + " " + (color === "w" ? "blanc" : "noir")}
+      aria-label={pieceLabel(locale,color,type)}
       style={
         {
           "--symbol": `"${glyph[type]}"`,

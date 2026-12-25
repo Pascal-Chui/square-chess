@@ -12,7 +12,9 @@ async function assertPreview(page: Page) {
   await expect(page.locator(".preview-board .piece")).toHaveCount(32);
   const expected = Object.fromEntries(board.board().flat().filter(p => p !== null).map(p => {
     const names = { k:"Roi", q:"Dame", r:"Tour", b:"Fou", n:"Cavalier", p:"Pion" };
-    return [p.square, names[p.type] + (p.color === "w" ? " blanc" : " noir")];
+    // French agreement is now correct for the queen and rook accessible labels.
+    const feminine = p.type === "q" || p.type === "r";
+    return [p.square, names[p.type] + (p.color === "w" ? (feminine ? " blanche" : " blanc") : (feminine ? " noire" : " noir"))];
   }));
   const actual = await squares.evaluateAll(els => Object.fromEntries(els.flatMap(el => {
     const piece = el.querySelector(".piece");

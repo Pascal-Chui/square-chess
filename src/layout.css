@@ -255,3 +255,10 @@ html::-webkit-scrollbar-corner,
     height: calc(min(66dvh, 690px) - var(--app-header-height));
   }
 }
+
+/* These are chess coordinates / notation, not UI language direction.
+   A future RTL locale must never mirror the actual board or reverse the clock. */
+.board, .preview-board, .move-list, .move-heading, .clock, .room-code, .pgn-dialog textarea {
+  direction: ltr;
+}
+.board .square:focus-visible { outline-offset: -3px; z-index: 2; }

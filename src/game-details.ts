@@ -1,4 +1,5 @@
 import { Chess, type Move, type Color, type PieceSymbol } from "chess.js";
+import { chessOutcome, decodeLegacyOutcome, legacyEnded, pgnResult, type GameOutcome } from "../supabase/functions/_shared/game-result.mjs";
 
 const values: Record<PieceSymbol, number> = {p:1,n:3,b:3,r:5,q:9,k:0};
 export function material(fen: string) {
@@ -13,27 +14,22 @@ export function capturedBy(moves: readonly Move[], color: Color) {
   return moves.filter(m => m.color === color && m.captured).map(m => m.captured!)
     .sort((a,b) => values[a]-values[b]);
 }
-export function outcome(game: Chess, ended: string) {
-  if (ended) return ended;
-  if (game.isCheckmate()) return (game.turn() === "w" ? "Les Noirs" : "Les Blancs") + " gagnent — échec et mat";
-  if (game.isStalemate()) return "Partie nulle — pat";
-  if (game.isThreefoldRepetition()) return "Partie nulle — répétition";
-  if (game.isInsufficientMaterial()) return "Partie nulle — matériel insuffisant";
-  if (game.isDraw()) return "Partie nulle";
-  return "";
+export type Ended = GameOutcome | string | null;
+export function resolveOutcome(game: Chess, ended: Ended): GameOutcome | null {
+  return (typeof ended === "string" ? decodeLegacyOutcome(ended) : ended) ?? chessOutcome(game);
 }
-export function undoAllowed(game: Chess, ended: string, mode: "local"|"bot"|"online", viewing = false) {
+// Kept for legacy callers and regression tests; presentation uses the locale.
+export function outcome(game: Chess, ended: Ended) {
+  return legacyEnded(resolveOutcome(game, ended));
+}
+export function undoAllowed(game: Chess, ended: Ended, mode: "local"|"bot"|"online", viewing = false) {
   return mode !== "online" && !ended && !game.isGameOver() && !viewing && game.history().length > 0;
 }
-export function exportPgn(game: Chess, ended: string) {
-  // Clone to avoid mutating the live position or its headers.
+export function exportPgn(game: Chess, ended: Ended) {
   const clone = new Chess();
   clone.loadPgn(game.pgn());
-  const result = outcome(game,ended);
-  const pgnResult = result.startsWith("Les Blancs") ? "1-0" : result.startsWith("Les Noirs") ? "0-1" :
-    result.startsWith("Partie nulle") ? "1/2-1/2" : "*";
   clone.setHeader("Event","Square Chess");
-  clone.setHeader("Result",pgnResult);
+  clone.setHeader("Result",pgnResult(resolveOutcome(game, ended)));
   return clone.pgn();
 }
 // Compact reference of common opening families. Opening positions are matched
