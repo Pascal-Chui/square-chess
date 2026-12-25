@@ -1,8 +1,8 @@
 # Square Chess
 
-Un jeu d'échecs 2D indépendant, en français, avec une identité originale ivoire, onyx et or.
+Un jeu d'échecs 2D indépendant, en français, anglais, espagnol, italien, portugais (Brésil) et allemand, avec une identité originale ivoire, onyx et or.
 
-**Version 0.5.8** · [Jouer](https://pascal-chui.github.io/square-chess/)
+**Version 0.6.0** · [Jouer](https://pascal-chui.github.io/square-chess/)
 
 ## Fonctionnalités
 
@@ -94,6 +94,10 @@ La version 19.0.2 du paquet npm `stockfish` est épinglée. Le build copie uniqu
 - Les premoves sont privés, non persistants et ne sont pas envoyés à l'adversaire. La file est vidée à la fin de la partie, lors de l'annulation d'un coup réel, d'une déconnexion, d'une erreur moteur, d'un changement de partie ou d'une sortie du direct (accueil, historique, réglages). La projection suppose des réponses adverses inconnues : elle ne garantit pas qu'une capture, un roque ou un déplacement soit légal au tour suivant. Une promotion non encore choisie est annulée si la position change. Sur serveur, le polling passe de 900 à 400 ms lorsqu’une file est active au premier plan ; l’exécution part dès que la réponse adverse est synchronisée ; le chronomètre serveur reste l’arbitre, sans temps artificiellement gratuit.
 - Le mode direct dépend de PeerJS/WebRTC. Le mode serveur utilise des demandes HTTPS périodiques (environ une seconde en jeu, plus espacées en arrière-plan). Pas de matchmaking, de salon public, de tchat, de classement, de compte, ni d'anti-triche contre l'assistance externe. Les codes de salon sont des invitations ; les secrets individuels ne figurent jamais dans les liens. Le serveur est destiné à un jeu amical, pas à des compétitions homologuées.
 - Pas de licence open-source attribuée au code original à ce stade ; les dépendances conservent leurs propres licences. La visibilité publique du dépôt n'impose pas de licence au code original.
+
+## Fondations V0.6.0
+
+Interface en six langues (Réglages → Application → Langue), résultats de partie structurés, stockage compatible V1, navigation clavier de l’échiquier et CI navigateur. Les codes métier et PGN ne dépendent pas de la langue. Voir [architecture et compatibilité](docs/architecture.md).
 
 ## Structure
 

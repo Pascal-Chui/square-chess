@@ -1,20 +1,19 @@
 import type { Move, PieceSymbol, Square } from "chess.js";
 
 type Level = {
-  label: string;
-  detail: string;
+  id: "discovery" | "easy" | "intermediate" | "advanced" | "expert" | "max";
   elo?: number;
   skill?: number;
   maxDepth?: number;
   thinkMs: number;
 };
 export const levels: readonly Level[] = [
-  { label: "Découverte", detail: "Initiation", skill: 0, maxDepth: 3, thinkMs: 220 },
-  { label: "Facile", detail: "≈ 1320 Elo", elo: 1320, thinkMs: 450 },
-  { label: "Intermédiaire", detail: "≈ 1600 Elo", elo: 1600, thinkMs: 750 },
-  { label: "Avancé", detail: "≈ 1900 Elo", elo: 1900, thinkMs: 1100 },
-  { label: "Expert", detail: "≈ 2300 Elo", elo: 2300, thinkMs: 1600 },
-  { label: "Puissance max", detail: "Sans bridage", thinkMs: 2500 },
+  { id: "discovery", skill: 0, maxDepth: 3, thinkMs: 220 },
+  { id: "easy", elo: 1320, thinkMs: 450 },
+  { id: "intermediate", elo: 1600, thinkMs: 750 },
+  { id: "advanced", elo: 1900, thinkMs: 1100 },
+  { id: "expert", elo: 2300, thinkMs: 1600 },
+  { id: "max", thinkMs: 2500 },
 ];
 export const defaultLevel = 3;
 export function levelAt(index: number) {

@@ -1,4 +1,6 @@
 import { levels } from "./stockfish";
+import { useI18n } from "./i18n/I18nProvider";
+import { locales, pluralKey, type MessageKey, type Locale } from "./i18n/messages";
 import { cadences, increments } from "./session";
 import { useState, type CSSProperties } from "react";
 import { Piece } from "./Piece";
@@ -16,27 +18,27 @@ export type Mode = "local" | "bot" | "online";
 const options = [
   {
     mode: "bot",
-    title: "Un joueur",
-    subtitle: "Contre Stockfish",
+    title: "mode.bot",
+    subtitle: "mode.botSubtitle",
     type: "n",
     color: "b",
     tag: "",
   },
   {
     mode: "local",
-    title: "Deux joueurs",
-    subtitle: "Sur le même écran",
+    title: "mode.local",
+    subtitle: "mode.localSubtitle",
     type: "k",
     color: "b",
     tag: "",
   },
   {
     mode: "online",
-    title: "Multijoueur",
-    subtitle: "Jouer avec un ami",
+    title: "mode.online",
+    subtitle: "mode.onlineSubtitle",
     type: "q",
     color: "w",
-    tag: "Bêta",
+    tag: "mode.beta",
   },
 ] as const;
 // A real opening position, not a hand-placed collection of pieces.
@@ -96,6 +98,7 @@ export function Home({
   onlineActive: boolean;
   onlineRunning: boolean;
 }) {
+  const {t} = useI18n();
   return (
     <main className="home-screen">
       <div className={"home-scene" + (hasGame ? " with-resume" : "")} aria-hidden="true">
@@ -106,20 +109,20 @@ export function Home({
       </div>
       <section className="home-options">
         <div className="home-heading">
-          <h1>À vous de jouer.</h1>
+          <h1>{t("home.heading")}</h1>
         </div>
         {hasGame && (
           <button className="resume-card" onClick={onResume}>
             <div>
-              <strong>Reprendre la partie</strong>
+              <strong>{t("home.resume")}</strong>
               <span>
                 {mode === "bot"
-                  ? "Contre l’ordinateur"
+                  ? t("mode.computer")
                   : mode === "online"
                     ? onlineActive
-                      ? (onlineRunning ? "Salon connecté · temps actif" : "Salon connecté")
-                      : "Salon en ligne"
-                    : "Partie locale"}
+                      ? (onlineRunning ? t("home.roomActive") : t("home.roomConnected"))
+                      : t("home.onlineRoom")
+                    : t("home.localGame")}
               </span>
             </div>
           </button>
@@ -136,9 +139,9 @@ export function Home({
               </span>
               <span className="mode-description">
                 <span className="mode-title">
-                  {o.title}
+                  {t(o.title)}
                 </span>
-                <span className="mode-subtitle">{o.subtitle}{o.tag ? " · " + o.tag : ""}</span>
+                <span className="mode-subtitle">{t(o.subtitle)}{o.tag ? " · " + t(o.tag) : ""}</span>
               </span>
             </button>
           ))}
@@ -147,15 +150,16 @@ export function Home({
     </main>
   );
 }
-const modeTitles: Record<Mode, string> = {
-  bot: "Un joueur",
-  local: "Deux joueurs",
-  online: "Multijoueur",
+const modeTitles: Record<Mode, MessageKey> = {
+  bot: "mode.bot",
+  local: "mode.local",
+  online: "mode.online",
 };
 function Increment({increment,setIncrement}:{increment:number;setIncrement:(n:number)=>void}) {
-  return <div className="increment-field"><label>Incrément par coup</label>
-    <div className="increment-choices" aria-label="Incrément par coup">
-      {increments.map(t=><button key={t} aria-pressed={increment===t} aria-label={t + " seconde" + (t===1?"":"s") + " par coup"} className={increment===t?"chosen":""} onClick={()=>setIncrement(t)}>+{t}s</button>)}
+  const {locale,t} = useI18n();
+  return <div className="increment-field"><label>{t("setup.increment")}</label>
+    <div className="increment-choices" aria-label={t("setup.increment")}>
+      {increments.map(n=><button key={n} aria-pressed={increment===n} aria-label={t(`setup.increment.${pluralKey(locale,n)}`,{count:n})} className={increment===n?"chosen":""} onClick={()=>setIncrement(n)}>+{n}s</button>)}
     </div>
   </div>;
 }
@@ -190,89 +194,90 @@ export function Setup({
   theme: BoardTheme;
   serverStatus: "checking" | "ready" | "direct";
 }) {
+  const {t} = useI18n();
   return (
     <main className="setup-screen">
       <section className="setup-card panel">
         <div className="screen-heading setup-heading">
-          <h1>{modeTitles[mode]}</h1>
+          <h1>{t(modeTitles[mode])}</h1>
         </div>
         <p className="setup-subtitle">
           {mode === "bot"
-            ? "Choisissez votre niveau et la cadence."
+            ? t("setup.botHint")
             : mode === "local"
-              ? "Jouez à tour de rôle sur cet appareil."
-              : "Créez ou rejoignez un salon privé."}
+              ? t("setup.localHint")
+              : t("setup.onlineHint")}
         </p>
         {mode === "bot" && (
           <div className="setup-field">
-            <h2>Niveau de l’ordinateur</h2>
+            <h2>{t("setup.engineLevel")}</h2>
             <div className="choice-grid engine-levels">
               {levels.map((n, i) => (
                 <button
-                  key={n.label}
+                  key={n.id}
                   className={depth === i ? "chosen" : ""}
-                  aria-label={n.label}
+                  aria-label={t(`level.${n.id}`)}
                   aria-pressed={depth === i}
                   onClick={() => setDepth(i)}
                 >
-                  <strong>{n.label}</strong>
-                  <span>{n.detail}</span>
+                  <strong>{t(`level.${n.id}`)}</strong>
+                  <span>{n.elo !== undefined ? t("level.elo",{elo:String(n.elo)}) : t(n.id === "discovery" ? "level.intro" : "level.unlimited")}</span>
                 </button>
               ))}
             </div>
             <p className="engine-note">
-              Stockfish 19 Lite · Elo indicatifs, force réelle variable selon l’appareil.
-              {" "}<a href={import.meta.env.BASE_URL + "engine/SOURCE.txt"} target="_blank" rel="noreferrer">Licence et sources</a>
+              {t("setup.engineNote")}
+              {" "}<a href={import.meta.env.BASE_URL + "engine/SOURCE.txt"} target="_blank" rel="noreferrer">{t("setup.license")}</a>
             </p>
           </div>
         )}
         {mode !== "online" ? (
           <>
             <div className="setup-field">
-              <h2>Cadence</h2>
+              <h2>{t("setup.timeControl")}</h2>
               <div className="cadence-grid">
-                {cadences.map((t) => (
+                {cadences.map((n) => (
                   <button
-                    key={t}
-                    className={minutes === t ? "chosen" : ""}
-                    aria-pressed={minutes === t}
-                    onClick={() => setMinutes(t)}
+                    key={n}
+                    className={minutes === n ? "chosen" : ""}
+                    aria-pressed={minutes === n}
+                    onClick={() => setMinutes(n)}
                   >
-                    <strong>{t === 0 ? "∞" : t}</strong>
-                    <span>{t === 0 ? "Libre" : "min"}</span>
+                    <strong>{n === 0 ? "∞" : n}</strong>
+                    <span>{n === 0 ? t("setup.unlimited") : "min"}</span>
                   </button>
                 ))}
               </div>
               {minutes > 0 && <Increment increment={increment} setIncrement={setIncrement} />}
             </div>
             <button className="primary start-button" onClick={onStart}>
-              Commencer la partie
+              {t("setup.start")}
             </button>
           </>
         ) : (
           <>
             <div className="setup-field">
-              <h2>Créer une partie</h2>
+              <h2>{t("setup.create")}</h2>
               <div className="cadence-grid">
-                {cadences.map((t) => (
+                {cadences.map((n) => (
                   <button
-                    key={t}
-                    className={minutes === t ? "chosen" : ""}
-                    aria-pressed={minutes === t}
-                    onClick={() => setMinutes(t)}
+                    key={n}
+                    className={minutes === n ? "chosen" : ""}
+                    aria-pressed={minutes === n}
+                    onClick={() => setMinutes(n)}
                   >
-                    <strong>{t === 0 ? "∞" : t}</strong>
-                    <span>{t === 0 ? "Libre" : "min"}</span>
+                    <strong>{n === 0 ? "∞" : n}</strong>
+                    <span>{n === 0 ? t("setup.unlimited") : "min"}</span>
                   </button>
                 ))}
               </div>
               {minutes > 0 && <Increment increment={increment} setIncrement={setIncrement} />}
               <button className="primary start-button" onClick={onHost} disabled={serverStatus === "checking"}>
-                Créer un salon privé
+                {t("setup.privateRoom")}
               </button>
             </div>
             <div className="setup-field">
-              <h2>Rejoindre un ami</h2>
+              <h2>{t("setup.joinFriend")}</h2>
               <form
                 className="join"
                 onSubmit={(e) => {
@@ -281,21 +286,21 @@ export function Setup({
                 }}
               >
                 <input
-                  aria-label="Code du salon"
-                  placeholder="Code du salon"
+                  aria-label={t("setup.roomCode")}
+                  placeholder={t("setup.roomCode")}
                   value={join}
                   onChange={(e) => setJoin(e.target.value)}
                 />
-                <button disabled={!join.trim() || serverStatus === "checking"}>Rejoindre</button>
+                <button disabled={!join.trim() || serverStatus === "checking"}>{t("setup.join")}</button>
               </form>
               <p className="network-note">
-                {serverStatus === "checking" ? "Vérification du service…" : serverStatus === "ready" ? "Salon persistant · reprise automatique sur cet appareil." : "Connexion directe (bêta) · le serveur permanent n’est pas encore activé."}
+                {serverStatus === "checking" ? t("setup.checking") : serverStatus === "ready" ? t("setup.persistent") : t("setup.direct")}
               </p>
             </div>
           </>
         )}
       </section>
-      <section className="setup-preview" aria-label="Aperçu de l’échiquier">
+      <section className="setup-preview" aria-label={t("setup.preview")}>
         <PreviewBoard theme={theme} />
       </section>
     </main>
@@ -333,22 +338,23 @@ export function Appearance({
   maxPremoves: number; setMaxPremoves: (v: number) => void;
   onInstall: () => void;
 }) {
+  const {t,locale,setLocale} = useI18n();
   const [tab, setTab] = useState<"appearance" | "game" | "app">("appearance");
   const tabId = "settings-" + tab;
   return (
     <main className={"appearance-screen" + (tab !== "appearance" ? " settings-game" : "")}>
       <section className="appearance-settings">
         <div className="screen-heading settings-heading">
-          <h1>Réglages</h1>
+          <h1>{t("nav.settings")}</h1>
         </div>
-        <div className="settings-tabs" role="group" aria-label="Catégories de réglages">
-          <button aria-pressed={tab === "appearance"} aria-controls={tab === "appearance" ? tabId : undefined} onClick={() => setTab("appearance")}>Apparence</button>
-          <button aria-pressed={tab === "game"} aria-controls={tab === "game" ? tabId : undefined} onClick={() => setTab("game")}>Jeu</button>
-          <button aria-pressed={tab === "app"} aria-controls={tab === "app" ? tabId : undefined} onClick={() => setTab("app")}>Application</button>
+        <div className="settings-tabs" role="group" aria-label={t("settings.categories")}>
+          <button aria-pressed={tab === "appearance"} aria-controls={tab === "appearance" ? tabId : undefined} onClick={() => setTab("appearance")}>{t("settings.appearance")}</button>
+          <button aria-pressed={tab === "game"} aria-controls={tab === "game" ? tabId : undefined} onClick={() => setTab("game")}>{t("settings.game")}</button>
+          <button aria-pressed={tab === "app"} aria-controls={tab === "app" ? tabId : undefined} onClick={() => setTab("app")}>{t("settings.app")}</button>
         </div>
         <div id={tabId} className="settings-content">
         {tab === "appearance" ? <>
-        <h2>Échiquier</h2>
+        <h2>{t("settings.board")}</h2>
         <div className="theme-grid">
           {boards.map((b) => (
             <button
@@ -366,11 +372,11 @@ export function Appearance({
                   } as CSSProperties
                 }
               />
-              <strong>{b.name}</strong>
+              <strong>{t(`theme.${b.id}`)}</strong>
             </button>
           ))}
         </div>
-        <h2>Pièces</h2>
+        <h2>{t("settings.pieces")}</h2>
         <div className="set-grid">
           {sets.map((s) => (
             <button
@@ -384,59 +390,69 @@ export function Appearance({
                 <Piece color="w" type="n" />
                 <Piece color="b" type="k" />
               </span>
-              <strong>{s.name}</strong>
+              <strong>{t(`set.${s.id}`)}</strong>
             </button>
           ))}
         </div>
         </> : tab === "game" ? <>
-        <section className="settings-section" aria-label="Déplacements">
-          <h2>Déplacements</h2>
+        <section className="settings-section" aria-label={t("settings.moves")}>
+          <h2>{t("settings.moves")}</h2>
           <div className="switch-group">
-            <SettingToggle label="Afficher les cases légales" checked={showHints} onChange={setShowHints}/>
-            <SettingToggle label="Promotion automatique en dame" checked={autoQueen} onChange={setAutoQueen}/>
+            <SettingToggle label={t("settings.hints")} checked={showHints} onChange={setShowHints}/>
+            <SettingToggle label={t("settings.autoQueen")} checked={autoQueen} onChange={setAutoQueen}/>
           </div>
         </section>
-        <section className="settings-section" aria-label="Premoves">
-          <h2>Premoves</h2>
+        <section className="settings-section" aria-label={t("settings.premoves")}>
+          <h2>{t("settings.premoves")}</h2>
           <div className="switch-group">
-            <SettingToggle label="Activer les premoves" checked={premovesEnabled} onChange={setPremovesEnabled}/>
-            <label className={"setting-row" + (!premovesEnabled ? " setting-disabled" : "")}><span>Nombre maximal de premoves</span><select className="premove-select" value={maxPremoves} disabled={!premovesEnabled} onChange={e => setMaxPremoves(Number(e.target.value))}>
+            <SettingToggle label={t("settings.enablePremoves")} checked={premovesEnabled} onChange={setPremovesEnabled}/>
+            <label className={"setting-row" + (!premovesEnabled ? " setting-disabled" : "")}><span>{t("settings.maxPremoves")}</span><select className="premove-select" value={maxPremoves} disabled={!premovesEnabled} onChange={e => setMaxPremoves(Number(e.target.value))}>
               {Array.from({length:10}, (_,i) => <option key={i+1} value={i+1}>{i+1}</option>)}
             </select></label>
           </div>
-          <p className="setting-hint">Préprogrammez vos coups pendant le tour adverse. Échap ou × vide la file.</p>
+          <p className="setting-hint">{t("settings.premoveHint")}</p>
         </section>
-        <section className="settings-section" aria-label="Affichage et annotations">
-          <h2>Affichage et annotations</h2>
+        <section className="settings-section" aria-label={t("settings.display")}>
+          <h2>{t("settings.display")}</h2>
           <div className="switch-group">
-            <SettingToggle label="Animation des coups" checked={animate} onChange={setAnimate}/>
-            <SettingToggle label="Coordonnées de l’échiquier" checked={showCoordinates} onChange={setShowCoordinates}/>
-            <SettingToggle label="Surligner le dernier coup" checked={showLast} onChange={setShowLast}/>
-            <SettingToggle label="Flèches et annotations" checked={drawEnabled} onChange={setDrawEnabled}/>
+            <SettingToggle label={t("settings.animate")} checked={animate} onChange={setAnimate}/>
+            <SettingToggle label={t("settings.coordinates")} checked={showCoordinates} onChange={setShowCoordinates}/>
+            <SettingToggle label={t("settings.lastMove")} checked={showLast} onChange={setShowLast}/>
+            <SettingToggle label={t("settings.annotations")} checked={drawEnabled} onChange={setDrawEnabled}/>
           </div>
-          <p className="setting-hint">Clic droit sur ordinateur ou bouton Tracer sur mobile. Les annotations restent privées.</p>
+          <p className="setting-hint">{t("settings.annotationHint")}</p>
         </section>
         </> : <>
           <section className="settings-section">
-            <h2>Installation</h2>
+            <h2>{t("settings.language")}</h2>
+            <label className="setting-row"><span>{t("settings.language")}</span>
+              <select className="premove-select" aria-label={t("settings.language")} value={locale} onChange={e=>setLocale(e.target.value as Locale)}>
+                {Object.entries(locales).map(([id, meta])=><option key={id} value={id} lang={meta.lang}>{meta.label}</option>)}
+              </select>
+            </label>
+          </section>
+          <section className="settings-section">
+            <h2>{t("settings.installation")}</h2>
             <div className="app-setting-card">
-              <div><strong>Installer Square Chess</strong><p>Ajoutez le jeu à votre écran d’accueil ou à votre ordinateur.</p></div>
-              <button className="primary" onClick={onInstall}>Installer</button>
+              <div><strong>{t("settings.installTitle")}</strong><p>{t("settings.installHint")}</p></div>
+              <button className="primary" onClick={onInstall}>{t("settings.install")}</button>
             </div>
           </section>
           <section className="settings-section">
-            <h2>Raccourcis</h2>
+            <h2>{t("settings.shortcuts")}</h2>
             <div className="app-info-card">
-              <div><span>Parcourir les coups</span><kbd>←</kbd> <kbd>→</kbd></div>
-              <div><span>Début / fin de partie</span><kbd>Home</kbd> <kbd>End</kbd></div>
-              <div><span>Vider les premoves et sortir du tracé</span><kbd>Échap</kbd></div>
+              <div><span>{t("game.review")}</span><kbd>←</kbd> <kbd>→</kbd></div>
+              <div><span>{t("settings.keyboardBoard")}</span><kbd>↑ ↓ ← →</kbd></div>
+              <div><span>{t("settings.keyboardSelect")}</span><kbd>Enter</kbd></div>
+              <div><span>{t("settings.firstLast")}</span><kbd>Home</kbd> <kbd>End</kbd></div>
+              <div><span>{t("settings.clearAndDraw")}</span><kbd>{t("settings.escape")}</kbd></div>
             </div>
           </section>
           <section className="settings-section">
-            <h2>À propos</h2>
+            <h2>{t("settings.about")}</h2>
             <div className="app-info-card">
-              <div><span>Version</span><strong>{version}</strong></div>
-              <div><span>Les préférences sont enregistrées sur cet appareil.</span></div>
+              <div><span>{t("settings.version")}</span><strong>{version}</strong></div>
+              <div><span>{t("settings.local")}</span></div>
             </div>
           </section>
         </>}
@@ -447,8 +463,8 @@ export function Appearance({
           <PreviewBoard theme={theme} />
         </div>
         <div className="preview-caption">
-          <span>Aperçu</span>
-          <span>{getBoard(theme).name}</span>
+          <span>{t("settings.preview")}</span>
+          <span>{t(`theme.${getBoard(theme).id}`)}</span>
         </div>
       </section>}
     </main>

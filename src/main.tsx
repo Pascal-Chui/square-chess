@@ -7,8 +7,11 @@ import React, {
   useState,
 } from "react";
 import { createRoot } from "react-dom/client";
+import { I18nProvider, useI18n } from "./i18n/I18nProvider";
+import { message, outcomeParts, pluralKey, roomErrorMessage, type Message, type MessageKey } from "./i18n/messages";
 import { Chess, type Square, type Color, type PieceSymbol } from "chess.js";
 import Peer, { type DataConnection } from "peerjs";
+import "./ui/tokens.css";
 import "./style.css";
 import "./surfaces.css";
 import "./layout.css";
@@ -16,13 +19,20 @@ import { Board } from "./Board";
 import { appendPremove, legalPremove, needsPromotion, plannedMove, premoveLimit, projectPremoves, type Premove, type Promotion } from "./premoves";
 import { Piece } from "./Piece";
 import { inkColors, type InkColor } from "./annotations";
-import { clockRuns, storedSession, type LocalSession, validCadence, setupPreference, saveSetupPreference } from "./session";
-import { material, capturedBy, outcome, undoAllowed, exportPgn, opening, readEvaluation, evaluationLabel, evaluationPercent, type Evaluation } from "./game-details";
+import { clockRuns, storedSession, saveSession, type LocalSession, validCadence, setupPreference, saveSetupPreference } from "./session";
+import { storage, storageKeys } from "./storage";
+import { tickClock, incrementClock, type ClockPair } from "./domain/clock";
+import { snapshotPosition, restorePosition, applyLegalMove } from "./domain/game";
+import { decodeDirectMessage, type Wire } from "./multiplayer/direct-protocol";
+import { createPoller } from "./multiplayer/polling";
+import { decodeOutcome, legacyEnded, makeOutcome, timeoutOutcome, type GameOutcome } from "../supabase/functions/_shared/game-result.mjs";
+import { material, capturedBy, resolveOutcome, undoAllowed, exportPgn, opening, readEvaluation, evaluationLabel, evaluationPercent, type Evaluation } from "./game-details";
 import { configuredEndpoint, readRoom, writeRoom, clearRoom, newRoom, roomRequest, RoomError, serverCode,
   type RoomSession, type RoomState, type RoomAction, type RoomMove } from "./online";
 import { defaultLevel, levelAt, engineOptions, positionCommand, parseBestMove } from "./stockfish";
 import { Home, Setup, Appearance, type Mode } from "./Menu";
 import { Icon } from "./Icon";
+import { Dialog } from "./ui/Dialog";
 import { initialRoute, nextRoute, readEntry, safeRoute, sameRoute, type Screen, type Route } from "./navigation";
 import {
   boards,
@@ -36,42 +46,21 @@ import {
 const roomLink = new URLSearchParams(location.search).get("room") || "";
 function setting(key: string, fallback = true) {
   try {
-    return localStorage.getItem(key) === null
+    return storage.read(key) === null
       ? fallback
-      : localStorage.getItem(key) === "true";
+      : storage.read(key) === "true";
   } catch {
     return fallback;
   }
 }
 function savedPremoveLimit() {
-  try { return premoveLimit(Number(localStorage.getItem("square-premove-limit"))); }
+  try { return premoveLimit(Number(storage.read(storageKeys.premoveLimit))); }
   catch { return premoveLimit(null); }
 }
-type Time = [number, number];
-type Wire =
-  | { type: "hello" }
-  | {
-      type: "state";
-      pgn: string;
-      fen: string;
-      clock: Time;
-      minutes: number;
-      increment?: number;
-      ended: string;
-      drawOffer?: Color | null;
-    }
-  | {
-      type: "move";
-      from: Square;
-      to: Square;
-      promotion?: PieceSymbol;
-      base: string;
-    }
-  | { type: "move-rejected"; base: string }
-  | { type: "resign" }
-  | { type: "offer-draw" | "accept-draw" | "decline-draw" };
+type Time = ClockPair;
 const base = import.meta.env.BASE_URL;
 function App() {
+  const {t,locale} = useI18n();
   const [saved] = useState(storedSession);
   const [retainedRoom] = useState(readRoom);
   const [serverSession, setServerSession] = useState<RoomSession | null>(retainedRoom);
@@ -119,18 +108,18 @@ function App() {
     [setupDepth, setSetupDepth] = useState(() => setupPreference(roomLink ? "online":"bot").depth),
     [hasGame, setHasGame] = useState(!!retainedRoom || !!saved),
     [theme, setTheme] = useState<BoardTheme>(() =>
-      savedPreference("square-board-theme", boards, "royal"),
+      savedPreference(storageKeys.board, boards, "royal"),
     ),
     [pieceSet, setPieceSet] = useState<PieceSet>(() =>
-      savedPreference("square-piece-set", sets, "royal"),
+      savedPreference(storageKeys.pieces, sets, "royal"),
     ),
-    [showHints, setShowHints] = useState(() => setting("square-hints")),
-    [animate, setAnimate] = useState(() => setting("square-animate")),
-    [showCoordinates, setShowCoordinates] = useState(() => setting("square-coordinates")),
-    [showLast, setShowLast] = useState(() => setting("square-last")),
-    [drawEnabled, setDrawEnabled] = useState(() => setting("square-draw")),
-    [autoQueen, setAutoQueen] = useState(() => setting("square-auto-queen", false)),
-    [premovesEnabled, setPremovesEnabled] = useState(() => setting("square-premoves")),
+    [showHints, setShowHints] = useState(() => setting(storageKeys.hints)),
+    [animate, setAnimate] = useState(() => setting(storageKeys.animate)),
+    [showCoordinates, setShowCoordinates] = useState(() => setting(storageKeys.coordinates)),
+    [showLast, setShowLast] = useState(() => setting(storageKeys.last)),
+    [drawEnabled, setDrawEnabled] = useState(() => setting(storageKeys.draw)),
+    [autoQueen, setAutoQueen] = useState(() => setting(storageKeys.autoQueen, false)),
+    [premovesEnabled, setPremovesEnabled] = useState(() => setting(storageKeys.premoves)),
     [maxPremoves, setMaxPremoves] = useState(savedPremoveLimit),
     [drawMode, setDrawMode] = useState(false),
     [ink, setInk] = useState<InkColor>("gold"),
@@ -152,14 +141,14 @@ function App() {
     [increment, setIncrement] = useState(retainedRoom?.increment ?? saved?.increment ?? 0),
     [clock, setClock] = useState<Time>(retainedRoom ? [retainedRoom.minutes*60,retainedRoom.minutes*60] : saved?.clock ?? [600, 600]),
     [started, setStarted] = useState(retainedRoom ? false : saved?.started ?? false),
-    [ended, setEnded] = useState(retainedRoom ? "" : saved?.ended ?? ""),
+    [ended, setEnded] = useState<GameOutcome | null>(retainedRoom ? null : decodeOutcome(saved?.outcome, saved?.ended)),
     [depth, setDepth] = useState(saved?.depth ?? defaultLevel),
     [thinking, setThinking] = useState(false),
     [botError, setBotError] = useState(false),
     [botAttempt, retryBot] = useState(0),
     [promo, setPromo] = useState<{ from: Square; to: Square; premove?: boolean } | null>(null),
-    [notice, setNotice] = useState(""),
-    [onlineStatus, setOnlineStatus] = useState(retainedRoom ? "Reconnexion au salon…" : ""),
+    [notice, setNotice] = useState<Message | null>(null),
+    [onlineStatus, setOnlineStatus] = useState<Message | null>(retainedRoom ? message("net.reconnecting") : null),
     [room, setRoom] = useState(retainedRoom?.code ?? ""),
     [join, setJoin] = useState(
       new URLSearchParams(location.search).get("room") || "",
@@ -186,18 +175,7 @@ function App() {
   const sidebarRef = useRef<HTMLElement>(null);
   const g = game.current;
   // Chess history and the legal position are recomputed only when a move changes them.
-  const position = useMemo(
-    () => ({
-      fen: game.current.fen(),
-      pgn: game.current.pgn(),
-      moves: game.current.history({ verbose: true }),
-      gameOver: game.current.isGameOver(),
-      checkmate: game.current.isCheckmate(),
-      draw: game.current.isDraw(),
-      check: game.current.isCheck(),
-    }),
-    [rev],
-  );
+  const position = useMemo(() => snapshotPosition(game.current), [rev]);
   const { moves, fen } = position;
   const last = moves.at(-1);
   const viewing = reviewPly !== null && reviewPly < moves.length;
@@ -217,7 +195,7 @@ function App() {
   useEffect(() => {
     if (screen !== "game") return;
     const keys = (e: KeyboardEvent) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? "")) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? "")) return;
       if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
         e.preventDefault();
         navigateMove(e.key === "Home" ? 0 : e.key === "End" ? moves.length : shownPly + (e.key === "ArrowLeft" ? -1 : 1));
@@ -240,7 +218,9 @@ function App() {
       else if (row.top < viewport.top) list.scrollTop -= viewport.top - row.top + 5;
     } else if (shownPly === 0) list.scrollTop = 0;
   }, [shownPly, screen, moves.length, viewing]);
-  const result = useMemo(() => outcome(game.current,ended), [rev,ended]);
+  const gameResult = useMemo(() => resolveOutcome(game.current,ended), [rev,ended]);
+  const resultParts = outcomeParts(gameResult,t);
+  const result = resultParts.summary;
   const over = position.gameOver || !!ended;
   // A game that ends while it is on screen announces its result over the board,
   // and the sidebar returns to the result card, which is otherwise out of view.
@@ -336,10 +316,11 @@ function App() {
   useEffect(() => {
     if (!hasGame || mode === "online") return;
     const save = () => {
+      const savedOutcome = resolveOutcome(game.current,endedRef.current);
       const session: LocalSession = { version: 1, mode, pgn: position.pgn,
         minutes, increment, depth, flip, clock: clockRef.current, clockHistory:clockHistory.current, started: startedRef.current,
-        ended: endedRef.current };
-      try { localStorage.setItem("square-session-v1", JSON.stringify(session)); } catch {}
+        ended: legacyEnded(savedOutcome), schemaVersion: 2, outcome: savedOutcome };
+      saveSession(session);
     };
     save();
     window.addEventListener("pagehide", save);
@@ -349,7 +330,7 @@ function App() {
     clockRef.current = v;
     setClock(v);
   }
-  function end(v: string) {
+  function end(v: GameOutcome | null) {
     if (v) clearPremoves();
     endedRef.current = v;
     setEnded(v);
@@ -364,9 +345,7 @@ function App() {
     if (old && (data.version < old.version || (data.version === old.version && data.serverTime < old.serverTime))) return;
     const changed = game.current.fen() !== data.fen || (data.pgn ? game.current.pgn() !== data.pgn : game.current.history().length !== 0);
     if (changed) {
-      const updated = new Chess();
-      if (data.pgn) updated.loadPgn(data.pgn);
-      if (updated.fen() !== data.fen || updated.turn() !== data.turn) throw new Error("Position invalide");
+      const updated = restorePosition(data.pgn,data.fen,data.turn);
       game.current = updated; render();
     }
     remoteSnapshot.current = { state:data, receivedAt:performance.now() };
@@ -374,17 +353,17 @@ function App() {
     minutesRef.current = data.minutes; setMinutes(data.minutes);
     incrementRef.current = data.increment ?? 0; setIncrement(incrementRef.current);
     start(data.status === "active" || game.current.history().length > 0);
-    end(data.ended);
+    end(decodeOutcome(data.outcome,data.ended));
     setDrawOffer(data.drawOffer);
     setRemotePhase(data.status);
     connectedRef.current = data.status === "active";
     setConnected(connectedRef.current);
-    setOnlineStatus(data.status === "waiting" ? "En attente d’un ami" :
-      data.status === "finished" ? "Partie terminée" : "Partie synchronisée");
+    setOnlineStatus(message(data.status === "waiting" ? "net.waitFriend" :
+      data.status === "finished" ? "net.finished" : "net.synced"));
     if (pendingAction.current) {
       pendingAction.current = null;
       if (!writeRoom({...session, pending:null, minutes:data.minutes, increment:data.increment ?? 0}))
-        setNotice("Impossible d’enregistrer le salon sur cet appareil.");
+        setNotice(message("net.saveFailed"));
     }
     if (data.status === "finished") { clearPremoves(); remoteStopped.current = true; }
   }
@@ -393,52 +372,42 @@ function App() {
     const session = serverSession;
     // A saved token may only be sent to the exact configured server.
     if (session.endpoint !== serverEndpoint) {
-      setRemotePhase("error"); setOnlineStatus("Le serveur de ce salon n’est plus configuré.");
+      setRemotePhase("error"); setOnlineStatus(message("net.endpointChanged"));
       return;
     }
-    let disposed = false, polling = false, delay = 1000, timer = 0;
-    const schedule = (ms: number) => { window.clearTimeout(timer); timer = window.setTimeout(poll,ms); };
-    async function poll() {
-      if (disposed || remoteRef.current !== session || remoteStopped.current || polling) return;
-      if (remoteWriting.current) { schedule(300); return; }
-      polling = true;
-      try {
-        const action = pendingAction.current || "sync";
-        const data = await roomRequest(session,action,{minutes:session.minutes,increment:session.increment ?? 0});
-        if (disposed || remoteRef.current !== session) return;
-        acceptRemote(session,data);
-        delay = document.hidden ? 4000 : data.status === "waiting" ? 1500 : premoveRef.current.length ? 400 : 900;
-      } catch (e) {
-        if (disposed || remoteRef.current !== session) return;
+    const poller = createPoller({
+      isCurrent:()=>remoteRef.current===session,
+      stopped:()=>remoteStopped.current,
+      writing:()=>remoteWriting.current,
+      hidden:()=>document.hidden,
+      hasPremoves:()=>premoveRef.current.length>0,
+      request:()=>roomRequest(session,pendingAction.current||"sync",{minutes:session.minutes,increment:session.increment ?? 0}),
+      accept:data=>acceptRemote(session,data),
+      reject:e=>{
         clearPremoves(); connectedRef.current = false; setConnected(false);
-        if (e instanceof RoomError && ["missing","access","full","taken","credentials","cadence"].includes(e.code)) {
-          setRemotePhase("error"); setOnlineStatus(e.message); remoteStopped.current = true;
-        } else {
-          setOnlineStatus("Connexion interrompue · reconnexion automatique");
-          delay = Math.min(8000,delay*2);
-        }
-      } finally {
-        polling = false;
-        if (!disposed && !remoteStopped.current && remoteRef.current === session) schedule(delay);
-      }
-    }
-    const wake = () => { if (!document.hidden) { window.clearTimeout(timer); void poll(); } };
-    remoteSyncNow.current = wake;
-    window.addEventListener("online",wake);
-    document.addEventListener("visibilitychange",wake);
-    void poll();
-    return () => { disposed = true; window.clearTimeout(timer); remoteSyncNow.current = ()=>{};
-      window.removeEventListener("online",wake); document.removeEventListener("visibilitychange",wake); };
+        if(e instanceof RoomError && ["missing","access","full","taken","credentials","cadence","protocol"].includes(e.code)){
+          setRemotePhase("error");setOnlineStatus(roomErrorMessage(e.detail));remoteStopped.current=true;
+        } else setOnlineStatus(message("net.interruptedRetry"));
+      },
+      schedule:(task,delay)=>window.setTimeout(task,delay),
+      cancel:id=>window.clearTimeout(id),
+    });
+    remoteSyncNow.current=poller.wake;
+    window.addEventListener("online",poller.wake);
+    document.addEventListener("visibilitychange",poller.wake);
+    poller.start();
+    return ()=>{
+      poller.dispose();remoteSyncNow.current=()=>{};
+      window.removeEventListener("online",poller.wake);
+      document.removeEventListener("visibilitychange",poller.wake);
+    };
   }, [serverSession,serverEndpoint]);
   useEffect(() => {
     if (!serverSession) return;
     const timer = window.setInterval(() => {
       const snapshot = remoteSnapshot.current;
       if (!snapshot || snapshot.state.status !== "active" || !snapshot.state.minutes) return;
-      const next = [...snapshot.state.clock] as Time;
-      const i = snapshot.state.turn === "w" ? 0 : 1;
-      next[i] = Math.max(0,next[i]-(performance.now()-snapshot.receivedAt)/1000);
-      timeSet(next);
+      timeSet(tickClock(snapshot.state.clock,snapshot.state.turn,performance.now()-snapshot.receivedAt));
     },200);
     return () => clearInterval(timer);
   },[serverSession]);
@@ -456,7 +425,7 @@ function App() {
         // Never retry a speculative move or submit another until we resync.
         clearPremoves(); connectedRef.current = false; setConnected(false);
       }
-      setNotice(e instanceof RoomError ? e.message : "Connexion interrompue. Synchronisation en cours.");
+      setNotice(e instanceof RoomError ? roomErrorMessage(e.detail) : message("net.interruptedSync"));
     } finally {
       if (remoteRef.current === session) {
         remoteWriting.current = false; setRemoteBusy(false); remoteSyncNow.current();
@@ -472,7 +441,7 @@ function App() {
         clock: clockRef.current,
         minutes: minutesRef.current,
         increment: incrementRef.current,
-        ended: endedRef.current,
+        ended: legacyEnded(endedRef.current), outcome: endedRef.current,
         drawOffer: drawOfferRef.current,
       };
       conn.current.send(msg);
@@ -493,7 +462,7 @@ function App() {
     drawOfferRef.current=null; setDrawOffer(null);
     timeSet([next * 60, next * 60]);
     start(false);
-    end("");
+    end(null);
     render();
     publish();
   }
@@ -513,7 +482,7 @@ function App() {
     roleRef.current = null;
     setRole(null);
     setRoom("");
-    setOnlineStatus("");
+    setOnlineStatus(null);
   }
   function leaveRoom() {
     disconnect();
@@ -527,14 +496,14 @@ function App() {
       incrementRef.current=local.increment??0; setIncrement(incrementRef.current);
       clockHistory.current=local.clockHistory??[]; clockAnchor.current=null;
       setEvalEnabled(false);
-      setFlip(local.flip); timeSet(local.clock); start(local.started); end(local.ended);
+      setFlip(local.flip); timeSet(local.clock); start(local.started); end(decodeOutcome(local.outcome,local.ended));
       setHasGame(true); render();
     } else setHasGame(false);
     goHome();
   }
   function chooseMode(m: Mode) {
     if (activeRoom) {
-      setNotice("Terminez ou quittez le salon avant de lancer une nouvelle partie.");
+      setNotice(message("net.leaveFirst"));
       setScreen("game");
       return;
     }
@@ -586,38 +555,36 @@ function App() {
   }
   useEffect(() => {
     try {
-      localStorage.setItem("square-board-theme", theme);
-      localStorage.setItem("square-piece-set", pieceSet);
-      localStorage.setItem("square-hints", String(showHints));
-      localStorage.setItem("square-animate", String(animate));
-      localStorage.setItem("square-coordinates", String(showCoordinates));
-      localStorage.setItem("square-last", String(showLast));
-      localStorage.setItem("square-draw", String(drawEnabled));
-      localStorage.setItem("square-auto-queen", String(autoQueen));
-      localStorage.setItem("square-premoves", String(premovesEnabled));
-      localStorage.setItem("square-premove-limit", String(maxPremoves));
+      storage.write(storageKeys.board, theme);
+      storage.write(storageKeys.pieces, pieceSet);
+      storage.write(storageKeys.hints, String(showHints));
+      storage.write(storageKeys.animate, String(animate));
+      storage.write(storageKeys.coordinates, String(showCoordinates));
+      storage.write(storageKeys.last, String(showLast));
+      storage.write(storageKeys.draw, String(drawEnabled));
+      storage.write(storageKeys.autoQueen, String(autoQueen));
+      storage.write(storageKeys.premoves, String(premovesEnabled));
+      storage.write(storageKeys.premoveLimit, String(maxPremoves));
     } catch {}
   }, [theme, pieceSet, showHints, animate, showCoordinates, showLast, drawEnabled, autoQueen, premovesEnabled, maxPremoves]);
   function settleClock() {
     if (clockAnchor.current === null || endedRef.current || game.current.isGameOver() || !minutesRef.current || remoteRef.current) return !endedRef.current;
     const now=performance.now(),i=game.current.turn()==="w"?0:1;
-    const next=[...clockRef.current] as Time;
-    next[i]=Math.max(0,next[i]-(now-clockAnchor.current)/1000);
+    const next=tickClock(clockRef.current,game.current.turn(),now-clockAnchor.current);
     clockAnchor.current=now; timeSet(next);
     if(next[i]<=0) {
-      end((i===0?"Les Noirs":"Les Blancs")+" gagnent — temps écoulé"); publish(); return false;
+      end(timeoutOutcome(game.current,game.current.turn())); publish(); return false;
     }
     return true;
   }
   function apply(from: Square, to: Square, promotion?: PieceSymbol) {
     if (endedRef.current || game.current.isGameOver() || !settleClock()) return false;
     try {
-      const move = game.current.move({ from, to, promotion });
+      const move = applyLegalMove(game.current,from,to,promotion);
       if (!move) return false;
       clockHistory.current.push([...clockRef.current] as Time);
       if (minutesRef.current && incrementRef.current) {
-        const next=[...clockRef.current] as Time;
-        next[move.color==="w"?0:1]+=incrementRef.current; timeSet(next);
+        timeSet(incrementClock(clockRef.current,move.color,incrementRef.current));
       }
       if (drawOfferRef.current && drawOfferRef.current!==move.color) { drawOfferRef.current=null;setDrawOffer(null); }
       start(true);
@@ -648,7 +615,7 @@ function App() {
       pending.timer = window.setTimeout(() => {
         if (directPending.current !== pending) return;
         clearDirectPending(); clearPremoves();
-        setNotice("Coup non confirmé · synchronisation du salon.");
+        setNotice(message("net.unconfirmedMove"));
         if (connection.open) connection.send({type:"hello"} satisfies Wire);
       }, 8000);
       directPending.current = pending;
@@ -663,7 +630,7 @@ function App() {
   function queuePremove(from: Square, to: Square, promotion?: Promotion) {
     if (!canPremove || endedRef.current || game.current.turn() === myColor || game.current.isGameOver()) return false;
     if (premoveRef.current.length >= maxPremoves) {
-      setNotice("File de premoves pleine (" + maxPremoves + ")."); return false;
+      setNotice(message("premove.full",{limit:maxPremoves})); return false;
     }
     const projection = projectPremoves(game.current, myColor, premoveRef.current);
     const move = projection && plannedMove(projection, myColor, from, to, promotion);
@@ -678,7 +645,7 @@ function App() {
   function tryMove(from: Square, to: Square) {
     if (canPremove) {
       if (premoveRef.current.length >= maxPremoves) {
-        setNotice("File de premoves pleine (" + maxPremoves + ")."); return false;
+        setNotice(message("premove.full",{limit:maxPremoves})); return false;
       }
       const projection = projectPremoves(game.current, myColor, premoveRef.current);
       const piece = projection?.get(from);
@@ -713,14 +680,14 @@ function App() {
       return;
     }
     conn.current = c;
-    setOnlineStatus("Connexion en cours…");
+    setOnlineStatus(message("net.connecting"));
     const timeout = window.setTimeout(() => {
       if (conn.current !== c || c.open) return;
       conn.current = null;
       c.close();
       connectedRef.current = false;
       setConnected(false);
-      setOnlineStatus("Connexion expirée. Réessayez ou changez de réseau.");
+      setOnlineStatus(message("net.expired"));
     }, 25000);
     c.on("open", () => {
       window.clearTimeout(timeout);
@@ -730,14 +697,14 @@ function App() {
       }
       connectedRef.current = true;
       setConnected(true);
-      setOnlineStatus("Connecté à votre ami");
+      setOnlineStatus(message("net.friendConnected"));
       if (roleRef.current === "host") publish();
       else c.send({ type: "hello" } satisfies Wire);
     });
     c.on("data", (raw) => {
       if (conn.current !== c) return;
-      if (!raw || typeof raw !== "object" || !("type" in raw)) return;
-      const d = raw as Wire;
+      const d = decodeDirectMessage(raw);
+      if (!d) return;
       const host = roleRef.current === "host";
       if (host && d.type === "hello") publish();
       else if (host && d.type === "move") {
@@ -749,7 +716,7 @@ function App() {
       } else if (!host && d.type === "move-rejected") {
         if (directPending.current?.base === d.base) {
           clearDirectPending(); clearPremoves();
-          setNotice("Coup refusé · premoves annulés.");
+          setNotice(message("net.moveRejected"));
         }
       } else if (
         host &&
@@ -757,11 +724,11 @@ function App() {
         !game.current.isGameOver() &&
         !endedRef.current
       ) {
-        end("Les Blancs gagnent — abandon");
+        end(makeOutcome("resignation","w"));
         publish();
       } else if (host && (d.type==="offer-draw" || d.type==="accept-draw" || d.type==="decline-draw") && !endedRef.current && !game.current.isGameOver()) {
         if(d.type==="offer-draw" && !drawOfferRef.current){drawOfferRef.current="b";setDrawOffer("b");}
-        else if(d.type!=="offer-draw" && drawOfferRef.current==="w"){if(d.type==="accept-draw")end("Partie nulle — accord mutuel");drawOfferRef.current=null;setDrawOffer(null);}
+        else if(d.type!=="offer-draw" && drawOfferRef.current==="w"){if(d.type==="accept-draw")end(makeOutcome("agreement"));drawOfferRef.current=null;setDrawOffer(null);}
         publish();
       } else if (!host && d.type === "state") {
         try {
@@ -774,9 +741,7 @@ function App() {
             return;
           const changed = game.current.fen() !== d.fen;
           if (changed) {
-            const ng = new Chess();
-            if (d.pgn) ng.loadPgn(d.pgn);
-            if (ng.fen() !== d.fen) return;
+            const ng = restorePosition(d.pgn,d.fen);
             game.current = ng;
             clearDirectPending();
             start(ng.history().length > 0);
@@ -787,11 +752,11 @@ function App() {
           incrementRef.current=d.increment??0;setIncrement(incrementRef.current);
           const offer=d.drawOffer==="w"||d.drawOffer==="b"?d.drawOffer:null;
           drawOfferRef.current=offer;setDrawOffer(offer);
-          end(d.ended || "");
-          if (d.ended || game.current.isGameOver()) { clearDirectPending(); clearPremoves(); }
+          end(decodeOutcome(d.outcome,d.ended));
+          if (endedRef.current || game.current.isGameOver()) { clearDirectPending(); clearPremoves(); }
           if (changed) render();
         } catch {
-          setOnlineStatus("Synchronisation impossible");
+          setOnlineStatus(message("net.syncFailed"));
         }
       }
     });
@@ -801,7 +766,7 @@ function App() {
       clearDirectPending(); clearPremoves();
       connectedRef.current = false;
       setConnected(false);
-      setOnlineStatus(roleRef.current === "host" && startedRef.current ? "Ami déconnecté · chronomètre actif" : "Ami déconnecté");
+      setOnlineStatus(message(roleRef.current === "host" && startedRef.current ? "net.friendDisconnectedClock" : "net.friendDisconnected"));
       if (conn.current === c) conn.current = null;
     });
     c.on("error", () => {
@@ -809,7 +774,7 @@ function App() {
       if (conn.current !== c) return;
       conn.current = null;
       c.close();
-      setOnlineStatus("Connexion interrompue");
+      setOnlineStatus(message("net.interrupted"));
       clearDirectPending(); clearPremoves();
       connectedRef.current = false;
       setConnected(false);
@@ -817,29 +782,29 @@ function App() {
   }
   function openPersistentRoom(asHost: boolean, endpoint: string) {
     const code = join.trim().toLowerCase();
-    if (!asHost && !serverCode(code)) { setNotice("Code de salon serveur invalide."); return; }
+    if (!asHost && !serverCode(code)) { setNotice(message("net.invalidServerCode")); return; }
     disconnect();
     const session = newRoom(endpoint,asHost,setupMinutes,code,setupMinutes?setupIncrement:0);
     remoteRef.current = session; pendingAction.current = session.pending; setServerSession(session);
-    if (!writeRoom(session)) setNotice("Stockage local indisponible : reprise après fermeture non garantie.");
+    if (!writeRoom(session)) setNotice(message("net.storageUnavailable"));
     modeRef.current = "online"; setMode("online");
     roleRef.current = asHost ? "host":"guest"; setRole(roleRef.current);
-    setFlip(!asHost); setRoom(session.code); setOnlineStatus("Connexion au serveur…");
+    setFlip(!asHost); setRoom(session.code); setOnlineStatus(message("net.connectServer"));
     minutesRef.current = setupMinutes; setMinutes(setupMinutes);
     incrementRef.current=setupMinutes?setupIncrement:0;setIncrement(incrementRef.current);
     reset(setupMinutes); setHasGame(true); setScreen("game");
   }
   function openRoom(asHost: boolean) {
-    if (serverEndpoint === null) { setNotice("Vérification du serveur en cours."); return; }
+    if (serverEndpoint === null) { setNotice(message("net.checkServer")); return; }
     if (asHost && serverEndpoint || !asHost && serverCode(join.trim().toLowerCase()) && serverEndpoint) {
       openPersistentRoom(asHost,serverEndpoint); return;
     }
-    if (!asHost && serverCode(join.trim().toLowerCase())) { setNotice("Le serveur de ce salon n’est pas encore disponible."); return; }
+    if (!asHost && serverCode(join.trim().toLowerCase())) { setNotice(message("net.serverUnavailable")); return; }
     const code = asHost
       ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
       : join.trim().toLowerCase();
     if (!/^[a-z0-9-]{6,40}$/.test(code)) {
-      setNotice("Code de salon invalide");
+      setNotice(message("net.invalidCode"));
       return;
     }
     disconnect();
@@ -849,7 +814,7 @@ function App() {
     setRole(roleRef.current);
     setFlip(!asHost);
     setRoom(code);
-    setOnlineStatus("Connexion au service…");
+    setOnlineStatus(message("net.connectService"));
     minutesRef.current = setupMinutes;
     setMinutes(setupMinutes);
     incrementRef.current=setupMinutes?setupIncrement:0;setIncrement(incrementRef.current);
@@ -860,7 +825,7 @@ function App() {
     peer.current = p;
     p.on("open", () => {
       if (peer.current !== p) return;
-      if (asHost) setOnlineStatus("En attente d’un ami");
+      if (asHost) setOnlineStatus(message("net.waitFriend"));
       else setup(p.connect("square-chess-" + code, { reliable: true }));
     });
     if (asHost)
@@ -870,7 +835,7 @@ function App() {
       });
     p.on("error", (e) => {
       if (peer.current !== p) return;
-      setOnlineStatus("Connexion impossible : " + e.type);
+      setOnlineStatus(message("net.error.peer",{type:e.type}));
       connectedRef.current = false;
       setConnected(false);
     });
@@ -884,9 +849,9 @@ function App() {
   async function copy(t: string) {
     try {
       await navigator.clipboard.writeText(t);
-      setNotice("Copié !");
+      setNotice(message("net.copied"));
     } catch {
-      setNotice("Copie indisponible — sélectionnez le code manuellement.");
+      setNotice(message("net.copyFailed"));
     }
   }
   useEffect(() => {
@@ -899,7 +864,7 @@ function App() {
   }, []);
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(""), 3000);
+    const t = setTimeout(() => setNotice(null), 3000);
     return () => clearTimeout(t);
   }, [notice]);
   const runningClock = !serverSession && clockRuns({mode, screen, role, started, over, minutes, botError});
@@ -944,7 +909,7 @@ function App() {
       cleanup();
       setThinking(false);
       setBotError(true);
-      setNotice("Stockfish indisponible. Réessayez.");
+      setNotice(message("net.botUnavailable"));
     };
     timer = window.setTimeout(fail, 22000);
     worker.onmessage = (event) => {
@@ -982,7 +947,7 @@ function App() {
     if (endedRef.current || game.current.isGameOver() || game.current.turn() !== myColor) return;
     if (!legalPremove(game.current, myColor, head)) {
       clearPremoves();
-      setNotice("Premove illégal · file annulée.");
+      setNotice(message("net.illegalPremove"));
       return;
     }
     // Consume before dispatch. The real move follows the exact same clock,
@@ -1047,7 +1012,7 @@ function App() {
       if(role==="guest"){conn.current?.send({type:action} satisfies Wire);return;}
       if(action==="offer-draw"&&!drawOfferRef.current){drawOfferRef.current="w";setDrawOffer("w");}
       else if(action!=="offer-draw"&&drawOfferRef.current==="b"){
-        if(action==="accept-draw")end("Partie nulle — accord mutuel");
+        if(action==="accept-draw")end(makeOutcome("agreement"));
         drawOfferRef.current=null;setDrawOffer(null);
       }
       publish();
@@ -1068,24 +1033,21 @@ function App() {
       conn.current?.send({ type: "resign" } satisfies Wire);
       return;
     }
-    end(
-      g.turn() === "w" || mode === "online" || mode === "bot"
-        ? "Les Noirs gagnent — abandon"
-        : "Les Blancs gagnent — abandon",
-    );
+    end(makeOutcome("resignation",
+      g.turn() === "w" || mode === "online" || mode === "bot" ? "b" : "w"));
+
     publish();
   }
   const status =
     result ||
     (mode === "online" && !connected
-          ? serverSession ? (remotePhase === "waiting" ? "En attente de l’adversaire" : remotePhase === "error" ? "Salon inaccessible" : "Reconnexion…") : "En attente de connexion"
+          ? serverSession ? (remotePhase === "waiting" ? t("status.waitOpponent") : remotePhase === "error" ? t("status.roomUnavailable") : t("status.reconnecting")) : t("status.waitConnection")
           : botError
-            ? "Stockfish indisponible — réessayez"
+            ? t("status.botError")
           : thinking
-            ? "Stockfish réfléchit…"
-            : (g.turn() === "w" ? "Aux Blancs" : "Aux Noirs") +
-              " de jouer" +
-              (position.check ? " — Échec !" : ""));
+            ? t("status.thinking")
+            : t(g.turn() === "w" ? "status.whiteTurn" : "status.blackTurn") +
+              (position.check ? t("status.check") : ""));
   const format = (n: number) =>
     minutes
       ? Math.floor(Math.ceil(n) / 60)
@@ -1110,17 +1072,17 @@ function App() {
               ? "Stockfish 19"
               : mode === "online"
                 ? color === myColor
-                  ? "Vous"
-                  : "Votre ami"
+                  ? t("game.you")
+                  : t("game.friend")
                 : white
-                  ? "Blancs"
-                  : "Noirs"}
+                  ? t("game.white")
+                  : t("game.black")}
           </strong>
-          {(mode==="online" || (mode==="bot"&&!white))&&<div className="player-side-label">{white?"Blancs":"Noirs"}</div>}
+          {(mode==="online" || (mode==="bot"&&!white))&&<div className="player-side-label">{white?t("game.white"):t("game.black")}</div>}
           <div className="captured mobile-captures">
             {captures.map((p,i)=><Piece key={i} type={p} color={white?"b":"w"}/>)}
             {advantage>0&&<strong className="material-plus">+{advantage}</strong>}
-            {!captures.length && !advantage && (mode==="online" || (mode==="bot"&&!white)) && <span>{white?"Blancs":"Noirs"}</span>}
+            {!captures.length && !advantage && (mode==="online" || (mode==="bot"&&!white)) && <span>{white?t("game.white"):t("game.black")}</span>}
           </div>
         </div>
         <div className={"clock " + (active ? "ticking" : "")}>
@@ -1145,7 +1107,7 @@ function App() {
         <button
           className="brand"
           onClick={goHome}
-          aria-label="Square Chess — Accueil"
+          aria-label={t("nav.brand")}
         >
           <span className="logo">
             <i />
@@ -1157,15 +1119,15 @@ function App() {
             square<span className="brand-accent">chess</span>
           </span>
         </button>
-        <nav className="header-nav" aria-label="Navigation principale">
-          <button className={screen === "home" || screen === "setup" ? "nav-active" : ""} aria-current={screen === "home" || screen === "setup" ? "page" : undefined} onClick={goHome} aria-label="Accueil">
-            <Icon name="home"/><span>Accueil</span>
+        <nav className="header-nav" aria-label={t("nav.main")}>
+          <button className={screen === "home" || screen === "setup" ? "nav-active" : ""} aria-current={screen === "home" || screen === "setup" ? "page" : undefined} onClick={goHome} aria-label={t("nav.home")}>
+            <Icon name="home"/><span>{t("nav.home")}</span>
           </button>
-          <button className={screen === "game" ? "nav-active" : ""} aria-current={screen === "game" ? "page" : undefined} disabled={!hasGame} onClick={()=>setScreen("game")} aria-label="Partie" title={hasGame ? "Reprendre la partie" : "Aucune partie commencée"}>
-            <Icon name="game"/><span>Partie</span>{hasGame && screen !== "game" && !over && <i className="nav-resume-dot" aria-hidden="true"/>}
+          <button className={screen === "game" ? "nav-active" : ""} aria-current={screen === "game" ? "page" : undefined} disabled={!hasGame} onClick={()=>setScreen("game")} aria-label={t("nav.game")} title={hasGame ? t("home.resume") : t("nav.noGame")}>
+            <Icon name="game"/><span>{t("nav.game")}</span>{hasGame && screen !== "game" && !over && <i className="nav-resume-dot" aria-hidden="true"/>}
           </button>
-          <button className={screen === "appearance" ? "nav-active" : ""} aria-current={screen === "appearance" ? "page" : undefined} onClick={openAppearance} aria-label="Réglages">
-            <Icon name="settings"/><span>Réglages</span>
+          <button className={screen === "appearance" ? "nav-active" : ""} aria-current={screen === "appearance" ? "page" : undefined} onClick={openAppearance} aria-label={t("nav.settings")}>
+            <Icon name="settings"/><span>{t("nav.settings")}</span>
           </button>
         </nav>
       </header>
@@ -1219,8 +1181,8 @@ function App() {
         <main className="game-screen">
           <section className="game-area">
             <div className="game-titlebar">
-              <h1>{mode === "bot" ? "Contre l’ordinateur" : mode === "local" ? "Deux joueurs" : "Multijoueur"}</h1>
-              <span>{minutes ? (increment ? minutes+" + "+increment : minutes+" min") : "Libre"}{mode === "bot" ? " · " + levelAt(depth).label : ""}</span>
+              <h1>{mode === "bot" ? t("mode.computer") : mode === "local" ? t("mode.local") : t("mode.online")}</h1>
+              <span>{minutes ? (increment ? minutes+" + "+increment : t("setup.minutes",{count:minutes})) : t("setup.unlimited")}{mode === "bot" ? " · " + t(`level.${levelAt(depth).id}`) : ""}</span>
             </div>
             {player(flip ? "w" : "b")}
             <div className="board-frame">
@@ -1244,22 +1206,12 @@ function App() {
               {promo && (
                 <div className="promotion">
                   <div>
-                    <strong>{promo.premove ? "Promotion du premove" : "Promouvoir le pion"}</strong>
+                    <strong>{promo.premove ? t("game.promotionPremove") : t("game.promotion")}</strong>
                     <div className="choices">
                       {(["q", "r", "b", "n"] as PieceSymbol[]).map((p) => (
                         <button
                           key={p}
-                          aria-label={
-                            "Promouvoir en " +
-                            (
-                              {
-                                q: "dame",
-                                r: "tour",
-                                b: "fou",
-                                n: "cavalier",
-                              } as Record<string, string>
-                            )[p]
-                          }
+                          aria-label={t(`piece.promote.${p as Promotion}`)}
                           onClick={() => promo.premove
                             ? queuePremove(promo.from, promo.to, p as Promotion)
                             : makeMove(promo.from, promo.to, p)}
@@ -1269,20 +1221,20 @@ function App() {
                       ))}
                     </div>
                     <button className="subtle" onClick={() => setPromo(null)}>
-                      Annuler
+                      {t("common.cancel")}
                     </button>
                   </div>
                 </div>
               )}
               {over && !resultSeen && !viewing && !promo && (
-                <section className="result-banner" aria-label="Fin de partie">
+                <section className="result-banner" aria-label={t("game.end")}>
                   <div>
-                    <span className="result-label">Partie terminée</span>
-                    <h2>{result.split(" — ")[0]}</h2>
-                    <p>{result.split(" — ")[1] ?? "Résultat définitif"}</p>
+                    <span className="result-label">{t("game.finished")}</span>
+                    <h2>{resultParts.title}</h2>
+                    <p>{resultParts.reason || t("game.finalResult")}</p>
                     <div className="result-actions">
-                      <button className="primary" onClick={replay}>{mode==="online"?"Ouvrir un salon":"Nouvelle partie"}</button>
-                      <button onClick={() => setResultSeen(true)}>Voir l’échiquier</button>
+                      <button className="primary" onClick={replay}>{mode==="online"?t("game.openRoom"):t("game.new")}</button>
+                      <button onClick={() => setResultSeen(true)}>{t("game.viewBoard")}</button>
                     </div>
                   </div>
                 </section>
@@ -1292,101 +1244,101 @@ function App() {
             <div className="game-status-row">
               <div className="status" role="status">
                 <span className={over ? "dot ended" : "dot"} />
-                {viewing ? `Coup ${shownPly} / ${moves.length}` : status}
+                {viewing ? t("game.ply",{current:shownPly,total:moves.length}) : status}
               </div>
-              {premoves.length > 0 && !viewing && <div className="premove-actions" aria-label="File de premoves">
-                <span className="premove-count" role="status" aria-label={premoves.length + " premoves programmés"} title={premoves.map((m,i) => (i+1)+". "+m.from+"–"+m.to+(m.promotion ? "="+m.promotion.toUpperCase() : "")).join("\n")}>
+              {premoves.length > 0 && !viewing && <div className="premove-actions" aria-label={t("game.premoveQueue")}>
+                <span className="premove-count" role="status" aria-label={t(`premove.count.${pluralKey(locale,premoves.length)}`,{count:premoves.length})} title={premoves.map((m,i) => (i+1)+". "+m.from+"–"+m.to+(m.promotion ? "="+m.promotion.toUpperCase() : "")).join("\n")}>
                   {premoves.length}/{maxPremoves} <span>premoves</span>
                 </span>
-                <button aria-label="Retirer le dernier premove" title="Retirer le dernier premove" onClick={() => {updatePremoves(premoveRef.current.slice(0,-1));setPromo(null);}}><Icon name="undo" size={17}/></button>
-                <button aria-label="Vider les premoves" title="Vider les premoves (Échap)" onClick={() => {clearPremoves();setPromo(null);}}><Icon name="clear" size={17}/></button>
+                <button aria-label={t("game.removePremove")} title={t("game.removePremove")} onClick={() => {updatePremoves(premoveRef.current.slice(0,-1));setPromo(null);}}><Icon name="undo" size={17}/></button>
+                <button aria-label={t("game.clearPremoves")} title={t("game.clearPremovesHint")} onClick={() => {clearPremoves();setPromo(null);}}><Icon name="clear" size={17}/></button>
               </div>}
-              {viewing && <button className="live-button" onClick={() => navigateMove(moves.length)}>Revenir au direct</button>}
+              {viewing && <button className="live-button" onClick={() => navigateMove(moves.length)}>{t("game.live")}</button>}
             </div>
-            <div className="board-tools" aria-label="Outils de l’échiquier">
-              <div className="review-controls" aria-label="Parcourir les coups">
-                <button aria-label="Premier coup" title="Début (Home)" disabled={shownPly === 0} onClick={() => navigateMove(0)}><Icon name="first" size={17}/></button>
-                <button aria-label="Coup précédent" title="Précédent (←)" disabled={shownPly === 0} onClick={() => navigateMove(shownPly - 1)}><Icon name="previous" size={19}/></button>
-                <button aria-label="Coup suivant" title="Suivant (→)" disabled={shownPly === moves.length} onClick={() => navigateMove(shownPly + 1)}><Icon name="next" size={19}/></button>
-                <button aria-label="Dernier coup" title="Fin (End)" disabled={shownPly === moves.length} onClick={() => navigateMove(moves.length)}><Icon name="last" size={17}/></button>
+            <div className="board-tools" aria-label={t("game.boardTools")}>
+              <div className="review-controls" aria-label={t("game.review")}>
+                <button aria-label={t("game.first")} title={t("game.firstHint")} disabled={shownPly === 0} onClick={() => navigateMove(0)}><Icon name="first" size={17}/></button>
+                <button aria-label={t("game.previous")} title={t("game.previousHint")} disabled={shownPly === 0} onClick={() => navigateMove(shownPly - 1)}><Icon name="previous" size={19}/></button>
+                <button aria-label={t("game.next")} title={t("game.nextHint")} disabled={shownPly === moves.length} onClick={() => navigateMove(shownPly + 1)}><Icon name="next" size={19}/></button>
+                <button aria-label={t("game.last")} title={t("game.lastHint")} disabled={shownPly === moves.length} onClick={() => navigateMove(moves.length)}><Icon name="last" size={17}/></button>
               </div>
               <div className="board-tool-actions">
                 {drawEnabled && <>
-                  <button className={drawMode ? "tool-active" : ""} aria-pressed={drawMode} aria-label="Tracer" title="Tracer des flèches et des cases" onClick={() => setDrawMode(!drawMode)}><span>Tracer</span></button>
-                  <button aria-label="Effacer les annotations" title="Effacer les annotations" onClick={() => clearMarks(n => n + 1)}><Icon name="clear" size={18}/></button>
+                  <button className={drawMode ? "tool-active" : ""} aria-pressed={drawMode} aria-label={t("game.draw")} title={t("game.drawHint")} onClick={() => setDrawMode(!drawMode)}><span>{t("game.draw")}</span></button>
+                  <button aria-label={t("game.clearMarks")} title={t("game.clearMarks")} onClick={() => clearMarks(n => n + 1)}><Icon name="clear" size={18}/></button>
                 </>}
-                <button aria-label="Retourner l’échiquier" title="Retourner l’échiquier" onClick={() => setFlip(!flip)}><Icon name="flip" size={18}/></button>
+                <button aria-label={t("game.flip")} title={t("game.flip")} onClick={() => setFlip(!flip)}><Icon name="flip" size={18}/></button>
               </div>
             </div>
             {drawEnabled && drawMode && (
               <div className="ink-panel">
-                <span>Tracez ou touchez deux cases.</span>
-                <div className="ink-choices" aria-label="Couleur du tracé">
+                <span>{t("game.drawHelp")}</span>
+                <div className="ink-choices" aria-label={t("game.ink")}>
                   {(["gold", "blue", "red"] as InkColor[]).map(c => (
-                    <button key={c} aria-label={{gold:"Or", blue:"Bleu", red:"Rouge"}[c]} aria-pressed={ink === c}
+                    <button key={c} aria-label={{gold:t("ink.gold"), blue:t("ink.blue"), red:t("ink.red")}[c]} aria-pressed={ink === c}
                       onClick={() => setInk(c)} style={{"--ink": inkColors[c]} as React.CSSProperties} />
                   ))}
                 </div>
               </div>
             )}
           </section>
-          <aside ref={sidebarRef} className="game-sidebar" aria-label="Informations et actions de la partie">
-            <div className="game-section-nav" role="group" aria-label="Accès rapide à la partie">
+          <aside ref={sidebarRef} className="game-sidebar" aria-label={t("game.sidebar")}>
+            <div className="game-section-nav" role="group" aria-label={t("game.quickAccess")}>
               {([
-                ...(over ? [["game-result","Résultat"]] : []),
-                ["game-history","Coups"],["game-position","Position"],
-                ...(mode === "online" ? [["game-room","Salon"]] : []),
-                ["game-actions","Actions"],
+                ...(over ? [["game-result",t("game.result")]] : []),
+                ["game-history",t("game.moves")],["game-position",t("game.position")],
+                ...(mode === "online" ? [["game-room",t("game.room")]] : []),
+                ["game-actions",t("game.actions")],
               ] as [string,string][]).map(([id,label])=>(
                 <button key={id} onClick={()=>{const section=document.getElementById(id);section?.focus({preventScroll:true});section?.scrollIntoView({block:"start",behavior:"instant"});}}>
                   <span>{label}</span>
                 </button>
               ))}
             </div>
-            {over && <section id="game-result" tabIndex={-1} className="panel result-card" aria-label="Résultat de la partie">
-              <span className="result-label">Partie terminée</span>
-              <h2>{result.split(" — ")[0]}</h2>
-              <p>{result.split(" — ")[1]??"Résultat définitif"}</p>
+            {over && <section id="game-result" tabIndex={-1} className="panel result-card" aria-label={t("game.resultPanel")}>
+              <span className="result-label">{t("game.finished")}</span>
+              <h2>{resultParts.title}</h2>
+              <p>{resultParts.reason || t("game.finalResult")}</p>
               <div className="result-actions">
-                <button className="primary" onClick={replay}>{mode==="online"?"Nouveau salon":"Rejouer"}</button>
-                <button onClick={()=>setPgnPreview(true)} aria-label="Exporter la partie terminée">Exporter</button>
+                <button className="primary" onClick={replay}>{mode==="online"?t("game.newRoom"):t("game.replay")}</button>
+                <button onClick={()=>setPgnPreview(true)} aria-label={t("game.exportFinished")}>{t("game.export")}</button>
               </div>
-              <button className="subtle" disabled={!moves.length} onClick={()=>navigateMove(0)}>Revoir la partie</button>
+              <button className="subtle" disabled={!moves.length} onClick={()=>navigateMove(0)}>{t("game.reviewGame")}</button>
             </section>}
             {mode === "online" && (
               <section id="game-room" tabIndex={-1} className="panel online-card">
-                <div className="panel-heading"><h2>Salon privé</h2><span className="beta-tag">{serverSession ? "Serveur" : "Direct · bêta"}</span></div>
+                <div className="panel-heading"><h2>{t("room.private")}</h2><span className="beta-tag">{serverSession ? t("room.server") : t("room.direct")}</span></div>
                 <div className="online">
-                  <p>{onlineStatus || "Invitez un ami."}</p>
-                  {started && !over && minutes > 0 && <p className="network-note">{serverSession ? "Le temps continue même si vous fermez l’application." : "Le temps continue dans les menus."}</p>}
+                  <p>{onlineStatus ? t(onlineStatus.key,onlineStatus.params) : t("room.invite")}</p>
+                  {started && !over && minutes > 0 && <p className="network-note">{serverSession ? t("room.clockServer") : t("room.clockDirect")}</p>}
                   {role === "host" && room && !over && (serverSession ? remotePhase === "waiting" : !connected) && <>
                     <div className="room-code">{room}</div>
-                    <button className="primary" onClick={() => copy(invite())}>Copier le lien d’invitation</button>
+                    <button className="primary" onClick={() => copy(invite())}>{t("room.copyInvite")}</button>
                   </>}
                   {connected && (!serverSession || remotePhase==="active") && !over && <div className="draw-actions">
-                    {drawOffer === myColor ? <span className="network-note">Proposition de nulle envoyée.</span>
-                    : drawOffer ? <><span>Votre ami propose la nulle.</span><div className="confirm-actions">
-                      <button disabled={!connected || remoteBusy} onClick={() => handleDraw("decline-draw")}>Refuser</button>
-                      <button disabled={!connected || remoteBusy} className="primary" onClick={() => handleDraw("accept-draw")}>Accepter</button></div></>
-                    : <button disabled={!connected || remoteBusy} className="subtle" onClick={() => handleDraw("offer-draw")}>Proposer la nulle</button>}
+                    {drawOffer === myColor ? <span className="network-note">{t("room.drawSent")}</span>
+                    : drawOffer ? <><span>{t("room.drawReceived")}</span><div className="confirm-actions">
+                      <button disabled={!connected || remoteBusy} onClick={() => handleDraw("decline-draw")}>{t("common.decline")}</button>
+                      <button disabled={!connected || remoteBusy} className="primary" onClick={() => handleDraw("accept-draw")}>{t("common.accept")}</button></div></>
+                    : <button disabled={!connected || remoteBusy} className="subtle" onClick={() => handleDraw("offer-draw")}>{t("room.offerDraw")}</button>}
                   </div>}
-                  {serverSession && remotePhase === "waiting" && role === "host" && <button disabled={remoteBusy} className="subtle" onClick={() => void sendRemote("cancel")}>Fermer le salon</button>}
-                  {role && (serverSession ? over || remotePhase === "error" : !started || over || !connected) && <button className="subtle" onClick={leaveRoom}>Quitter le salon</button>}
-                  {serverSession && !over && remotePhase !== "error" && onlineStatus.startsWith("Connexion interrompue") && (
-                    <button className="subtle" onClick={() => setConfirmForget(true)}>Oublier le salon sur cet appareil</button>
+                  {serverSession && remotePhase === "waiting" && role === "host" && <button disabled={remoteBusy} className="subtle" onClick={() => void sendRemote("cancel")}>{t("room.cancel")}</button>}
+                  {role && (serverSession ? over || remotePhase === "error" : !started || over || !connected) && <button className="subtle" onClick={leaveRoom}>{t("room.leave")}</button>}
+                  {serverSession && !over && remotePhase !== "error" && (onlineStatus?.key === "net.interruptedRetry" || onlineStatus?.key === "net.interrupted") && (
+                    <button className="subtle" onClick={() => setConfirmForget(true)}>{t("room.forget")}</button>
                   )}
                 </div>
               </section>
             )}
-            <section id="game-history" tabIndex={-1} className="panel history" aria-label="Historique des coups">
+            <section id="game-history" tabIndex={-1} className="panel history" aria-label={t("game.historyLabel")}>
               <div className="panel-heading">
-                <h2>Historique</h2>
-                <span>{moves.length} {moves.length===1?"coup":"coups"}</span>
+                <h2>{t("game.history")}</h2>
+                <span>{t(`game.moveCount.${pluralKey(locale,moves.length)}`,{count:moves.length})}</span>
               </div>
               <div className="move-heading">
                 <span>#</span>
-                <span>Blancs</span>
-                <span>Noirs</span>
+                <span>{t("game.white")}</span>
+                <span>{t("game.black")}</span>
               </div>
               <div className="move-list" ref={moveListRef}>
                 {moves.length ? (
@@ -1395,87 +1347,83 @@ function App() {
                     (_, i) => (
                       <div className="move-row" key={i}>
                         <span>{i + 1}.</span>
-                        <button className={shownPly === i * 2 + 1 ? "move-current" : ""} aria-label={`Coup ${i * 2 + 1} : ${moves[i * 2].san}`} onClick={() => navigateMove(i * 2 + 1)}>{moves[i * 2].san}</button>
-                        {moves[i * 2 + 1] ? <button className={shownPly === i * 2 + 2 ? "move-current" : ""} aria-label={`Coup ${i * 2 + 2} : ${moves[i * 2 + 1].san}`} onClick={() => navigateMove(i * 2 + 2)}>{moves[i * 2 + 1].san}</button> : <span>—</span>}
+                        <button className={shownPly === i * 2 + 1 ? "move-current" : ""} aria-label={t("game.moveAria",{number:i*2+1,san:moves[i*2].san})} onClick={() => navigateMove(i * 2 + 1)}>{moves[i * 2].san}</button>
+                        {moves[i * 2 + 1] ? <button className={shownPly === i * 2 + 2 ? "move-current" : ""} aria-label={t("game.moveAria",{number:i*2+2,san:moves[i*2+1].san})} onClick={() => navigateMove(i * 2 + 2)}>{moves[i * 2 + 1].san}</button> : <span>—</span>}
                       </div>
                     ),
                   )
                 ) : (
-                  <div className="empty">Les coups apparaîtront ici.</div>
+                  <div className="empty">{t("game.emptyHistory")}</div>
                 )}
               </div>
               <div className="tools">
                 <button
                   disabled={!canUndo}
                   onClick={undo}
-                  title="Annuler le dernier coup"
+                  title={t("game.undoHint")}
                 >
-                  Annuler
+                  {t("common.cancel")}
                 </button>
                 <button onClick={() => setPgnPreview(true)} disabled={!moves.length && !over}>
                   PGN
                 </button>
               </div>
             </section>
-            <section id="game-position" tabIndex={-1} className="panel position-card" aria-label="Informations de position">
-              <div className="panel-heading"><h2>Position</h2>{shownOpening&&<span>{shownOpening.code}</span>}</div>
-              <div className="opening-name" title={shownOpening?.name}>{shownOpening?.name??(shownMoves.length?"Ouverture non identifiée":"Position initiale")}</div>
-              <div className="material-rows" aria-label="Pièces capturées et avantage matériel">
+            <section id="game-position" tabIndex={-1} className="panel position-card" aria-label={t("game.positionInfo")}>
+              <div className="panel-heading"><h2>{t("game.position")}</h2>{shownOpening&&<span>{shownOpening.code}</span>}</div>
+              <div className="opening-name" title={shownOpening ? t(`opening.${shownOpening.code}` as MessageKey) : undefined}>{shownOpening ? t(`opening.${shownOpening.code}` as MessageKey) : (shownMoves.length?t("game.unknownOpening"):t("game.initialPosition"))}</div>
+              <div className="material-rows" aria-label={t("game.material")}>
                 {(["w","b"] as Color[]).map(color=>{
                   const advantage=Math.max(0,color==="w"?shownMaterial:-shownMaterial);
                   return <div className="material-row" key={color}>
-                    <span>{color==="w"?"Blancs":"Noirs"}</span>
+                    <span>{color==="w"?t("game.white"):t("game.black")}</span>
                     <div className="captured">{shownCaptures[color].length?shownCaptures[color].map((p,i)=><Piece key={i} type={p} color={color==="w"?"b":"w"}/>):<span>—</span>}</div>
                     <strong className={advantage?"material-plus":"material-neutral"}>{advantage?("+"+advantage):"0"}</strong>
                   </div>;
                 })}
               </div>
               {analysisAllowed && <div className="eval-panel">
-                <button className="subtle eval-toggle" aria-pressed={evalEnabled} onClick={()=>setEvalEnabled(!evalEnabled)}>{evalEnabled?"Masquer l’évaluation":"Évaluation Stockfish"}</button>
-                {evalEnabled&&<><div className="eval-caption"><span>Blancs</span><strong>{evaluation?evaluationLabel(evaluation):evalFailed?"Indisponible":"Analyse…"}</strong><span>Noirs</span></div>
-                  <div className="eval-meter" role="img" aria-label={evaluation?"Évaluation "+evaluationLabel(evaluation):"Évaluation en cours"}><span style={{width:(evaluation?evaluationPercent(evaluation):50)+"%"}}/></div>
+                <button className="subtle eval-toggle" aria-pressed={evalEnabled} onClick={()=>setEvalEnabled(!evalEnabled)}>{evalEnabled?t("game.hideEval"):t("game.showEval")}</button>
+                {evalEnabled&&<><div className="eval-caption"><span>{t("game.white")}</span><strong>{evaluation?evaluationLabel(evaluation):evalFailed?t("game.unavailable"):t("game.analyzing")}</strong><span>{t("game.black")}</span></div>
+                  <div className="eval-meter" role="img" aria-label={evaluation?t("game.evalAria",{value:evaluationLabel(evaluation)}):t("game.evaluationPending")}><span style={{width:(evaluation?evaluationPercent(evaluation):50)+"%"}}/></div>
                 </>}
               </div>}
             </section>
-            <section id="game-actions" tabIndex={-1} className="panel game-actions-card" aria-label="Actions de partie">
-              <div className="panel-heading"><h2>Actions de partie</h2></div>
-              {mode === "bot" && botError && !over && <button className="primary game-new" onClick={() => retryBot(n => n + 1)}>Réessayer Stockfish</button>}
-              {mode==="local"&&!over&&<button className="subtle game-new draw-local" onClick={()=>setConfirmDraw(true)}>Proposer la nulle</button>}
-              {mode !== "online" && !over && <button className="primary game-new" onClick={() => chooseMode(mode)}>Nouvelle partie</button>}
+            <section id="game-actions" tabIndex={-1} className="panel game-actions-card" aria-label={t("game.actionsPanel")}>
+              <div className="panel-heading"><h2>{t("game.actionsPanel")}</h2></div>
+              {mode === "bot" && botError && !over && <button className="primary game-new" onClick={() => retryBot(n => n + 1)}>{t("game.retryBot")}</button>}
+              {mode==="local"&&!over&&<button className="subtle game-new draw-local" onClick={()=>setConfirmDraw(true)}>{t("room.offerDraw")}</button>}
+              {mode !== "online" && !over && <button className="primary game-new" onClick={() => chooseMode(mode)}>{t("game.new")}</button>}
               <button className="resign-action" disabled={over || (mode === "online" && (!connected || remoteBusy))} onClick={()=>setConfirmResign(true)}>
-                Abandonner
+                {t("game.resign")}
               </button>
             </section>
           </aside>
         </main>
       )}
-      {pgnPreview && <div className="modal" onClick={()=>setPgnPreview(false)}><div className="pgn-dialog" role="dialog" aria-modal="true" aria-label="Aperçu PGN" onClick={e=>e.stopPropagation()}><h2>Notation PGN</h2><textarea aria-label="Notation PGN" readOnly value={pgn} rows={10}/><div className="confirm-actions"><button onClick={()=>setPgnPreview(false)}>Fermer</button><button onClick={()=>copy(pgn)}>Copier</button><button className="primary" onClick={downloadPgn}>Télécharger .pgn</button></div></div></div>}
-      {confirmDraw && <div className="modal" onClick={()=>setConfirmDraw(false)}><div role="dialog" aria-modal="true" aria-label="Proposition de nulle" onClick={e=>e.stopPropagation()}><h2>Convenir d’une nulle ?</h2><p>Les deux joueurs doivent être d’accord.</p><div className="confirm-actions"><button onClick={()=>setConfirmDraw(false)}>Refuser</button><button className="primary" onClick={()=>{setConfirmDraw(false);if(!endedRef.current&&!game.current.isGameOver()&&settleClock())end("Partie nulle — accord mutuel");}}>Accepter</button></div></div></div>}
-      {confirmReplace && <div className="modal" onClick={() => setConfirmReplace(false)}><div role="dialog" aria-modal="true" aria-label="Remplacer la partie en cours" onClick={e => e.stopPropagation()}><h2>Remplacer la partie en cours ?</h2><p>Votre partie {mode === "bot" ? "contre l’ordinateur" : "à deux joueurs"} n’est pas terminée. Une nouvelle partie l’effacera.</p><div className="confirm-actions"><button onClick={() => setConfirmReplace(false)}>Garder ma partie</button><button className="danger" onClick={beginGame}>Nouvelle partie</button></div></div></div>}
-      {confirmResign && <div className="modal" onClick={() => setConfirmResign(false)}><div role="dialog" aria-modal="true" aria-label="Abandonner la partie" onClick={e => e.stopPropagation()}><h2>Abandonner la partie ?</h2><p>Ce choix met fin à la partie.</p><div className="confirm-actions"><button onClick={() => setConfirmResign(false)}>Continuer</button><button className="danger" onClick={resign}>Abandonner</button></div></div></div>}
-      {confirmForget && <div className="modal" onClick={() => setConfirmForget(false)}><div role="dialog" aria-modal="true" aria-label="Oublier le salon" onClick={e=>e.stopPropagation()}><h2>Oublier le salon ?</h2><p>Vous perdrez l’accès à cette place sur cet appareil. Une partie déjà commencée continuera sur le serveur.</p><div className="confirm-actions"><button onClick={()=>setConfirmForget(false)}>Annuler</button><button className="danger" onClick={leaveRoom}>Oublier</button></div></div></div>}
+      {pgnPreview && <Dialog className="pgn-dialog" label={t("dialog.pgn")} onClose={()=>setPgnPreview(false)}><h2>{t("dialog.pgnNotation")}</h2><textarea aria-label={t("dialog.pgnNotation")} readOnly value={pgn} rows={10}/><div className="confirm-actions"><button onClick={()=>setPgnPreview(false)}>{t("common.close")}</button><button onClick={()=>copy(pgn)}>{t("common.copy")}</button><button className="primary" onClick={downloadPgn}>{t("common.downloadPgn")}</button></div></Dialog>}
+      {confirmDraw && <Dialog label={t("dialog.draw")} onClose={()=>setConfirmDraw(false)}><h2>{t("dialog.drawQuestion")}</h2><p>{t("dialog.drawExplanation")}</p><div className="confirm-actions"><button onClick={()=>setConfirmDraw(false)}>{t("common.decline")}</button><button className="primary" onClick={()=>{setConfirmDraw(false);if(!endedRef.current&&!game.current.isGameOver()&&settleClock())end(makeOutcome("agreement"));}}>{t("common.accept")}</button></div></Dialog>}
+      {confirmReplace && <Dialog label={t("dialog.replace")} onClose={()=>setConfirmReplace(false)}><h2>{t("dialog.replaceQuestion")}</h2><p>{t(mode === "bot" ? "dialog.replaceBot" : "dialog.replaceLocal")}</p><div className="confirm-actions"><button onClick={() => setConfirmReplace(false)}>{t("dialog.keep")}</button><button className="danger" onClick={beginGame}>{t("game.new")}</button></div></Dialog>}
+      {confirmResign && <Dialog label={t("dialog.resign")} onClose={()=>setConfirmResign(false)}><h2>{t("dialog.resignQuestion")}</h2><p>{t("dialog.resignExplanation")}</p><div className="confirm-actions"><button onClick={() => setConfirmResign(false)}>{t("common.continue")}</button><button className="danger" onClick={resign}>{t("game.resign")}</button></div></Dialog>}
+      {confirmForget && <Dialog label={t("dialog.forget")} onClose={()=>setConfirmForget(false)}><h2>{t("dialog.forgetQuestion")}</h2><p>{t("dialog.forgetExplanation")}</p><div className="confirm-actions"><button onClick={()=>setConfirmForget(false)}>{t("common.cancel")}</button><button className="danger" onClick={leaveRoom}>{t("common.forget")}</button></div></Dialog>}
       {notice && (
         <div className="toast" role="status">
-          {notice}
+          {t(notice.key,notice.params)}
         </div>
       )}
       {installHelp && (
-        <div className="modal" onClick={() => setInstallHelp(false)}>
-          <div onClick={(e) => e.stopPropagation()}>
-            <h2>Installer Square Chess</h2>
+        <Dialog label={t("settings.installTitle")} onClose={()=>setInstallHelp(false)}>
+            <h2>{t("settings.installTitle")}</h2>
             <p>
-              Sur iPhone : ouvrez le jeu dans Safari, puis Partager → Sur
-              l’écran d’accueil.
+              {t("dialog.iosInstall")}
             </p>
             <p>
-              Sur Android : utilisez le menu de Chrome → Installer l’application
-              ou Ajouter à l’écran d’accueil.
+              {t("dialog.androidInstall")}
             </p>
             <button className="primary" onClick={() => setInstallHelp(false)}>
-              Compris
+              {t("common.ok")}
             </button>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );
@@ -1491,7 +1439,7 @@ sprites.onload = () => {
 sprites.src = base + "assets/chess-pieces.png";
 const atelier = new Image();
 atelier.src = base + "assets/chess-pieces-atelier.png";
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<I18nProvider><App /></I18nProvider>);
 if (import.meta.env.PROD && "serviceWorker" in navigator)
   window.addEventListener("load", () =>
     navigator.serviceWorker.register(base + "sw.js").catch(console.error),
