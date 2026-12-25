@@ -30,6 +30,7 @@ type Gesture = {
   x: number;
   y: number;
   drag: boolean;
+  threshold: number;
   canDrag: boolean;
   annotation: boolean;
   right: boolean;
@@ -89,7 +90,7 @@ export const Board = memo(function Board({
   const latestPoint = useRef({ x: 0, y: 0 });
   const pendingDrag = useRef<{ from: Square; to: Square } | null>(null);
   const previousFen = useRef(fen);
-  const noAnimation = useRef(false);
+  const noAnimation = useRef(true); // Resuming a game must not replay the last move.
   if (previousFen.current !== fen) {
     noAnimation.current = !!(
       pendingDrag.current &&
@@ -176,14 +177,15 @@ export const Board = memo(function Board({
     b.setPointerCapture(e.pointerId);
     gesture.current = {
       pointer: e.pointerId, origin: s, x: e.clientX, y: e.clientY,
-      drag: false, canDrag: !annotation && movable(s),
+      drag: false, threshold: annotation || e.pointerType === "touch" ? 6 : 3,
+      canDrag: !annotation && movable(s),
       annotation, right: e.button === 2,
     };
   }
   function pointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const a = gesture.current;
     if (!a || a.pointer !== e.pointerId) return;
-    const moved = Math.hypot(e.clientX - a.x, e.clientY - a.y) >= 6;
+    const moved = Math.hypot(e.clientX - a.x, e.clientY - a.y) >= a.threshold;
     if (a.annotation) {
       if (!a.drag && !moved) return;
       a.drag = true;
@@ -219,7 +221,10 @@ export const Board = memo(function Board({
       }
       return;
     }
-    if (a.drag) {
+    // A fast drag may finish before the browser dispatches a pointermove.
+    // Still validate it exactly like an ordinary drag, never as a blind move.
+    const fastDrag = a.canDrag && to !== a.origin && Math.hypot(e.clientX - a.x, e.clientY - a.y) >= a.threshold;
+    if (a.drag || fastDrag) {
       if (to) {
         if (canPlay) pendingDrag.current = { from: a.origin, to };
         if (!attempt(a.origin, to)) pendingDrag.current = null;
@@ -316,7 +321,7 @@ export const Board = memo(function Board({
             {showCoordinates && r === 7 && <span className="file">{letter}</span>}
             {p && (
               <span
-                key={fen + "-" + s}
+                key={moveStyle ? fen + "-" + s : p.color + p.type}
                 className={
                   "piece-slot " +
                   (dragging?.square === s ? "piece-hidden" : "") +

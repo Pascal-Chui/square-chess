@@ -1318,7 +1318,7 @@ function App() {
                 ...(mode === "online" ? [["game-room","Salon"]] : []),
                 ["game-actions","Actions"],
               ] as [string,string][]).map(([id,label])=>(
-                <button key={id} onClick={()=>{const section=document.getElementById(id);section?.focus({preventScroll:true});section?.scrollIntoView({block:"start",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});}}>
+                <button key={id} onClick={()=>{const section=document.getElementById(id);section?.focus({preventScroll:true});section?.scrollIntoView({block:"start",behavior:"instant"});}}>
                   <span>{label}</span>
                 </button>
               ))}

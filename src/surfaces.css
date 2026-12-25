@@ -1,4 +1,4 @@
-/* Square Chess 0.5.5 — shared game surfaces.
+/* Square Chess 0.5.6 — shared game surfaces.
    Low, directional shadows evoke a physical key on a dark tabletop.
    Only controls receive the key treatment; the chess squares never do. */
 :root {
@@ -6,6 +6,7 @@
   --ink-surface: #111d29;
   --ink-raised: #1e2c3a;
   --ivory-key: #eee2c7;
+  --key-face: #202e3b;
   --key-rim: #435362;
   --key-base: #071019;
   --key-shadow: inset 0 1px 0 #fff1, 0 3px 0 var(--key-base), 0 10px 16px -9px #000c;
@@ -38,9 +39,10 @@ body {
 }
 .interior-shell .header-nav button.nav-active,
 .home-shell .header-nav button.nav-active {
-  background: #d5b77617;
-  border-color: #d5b77638;
-  color: #f0d59d;
+  background: #26333e;
+  border-color: #baaa87;
+  color: #eee2c7;
+  box-shadow: none;
 }
 .interior-shell h1, .interior-shell h2 {
   color: #f6efe3;
@@ -52,22 +54,22 @@ body {
   letter-spacing: -.035em;
 }
 
-/* Material keys. The lower edge and soft contact shadow stay in place
-   at rest; pressing travels down by 2px instead of floating upward. */
+/* Matte material keys: keep the lower contact shadow, but no glow or
+   colour fade. Both the pressed depth and the selected state change immediately. */
 .shell :is(.mode-card,.resume-card,.primary,.back-link,.settings-done,.theme-option,.set-option,.resign-action,.game-new,.live-button),
 .shell :is(.choice-grid,.cadence-grid,.increment-choices,.game-actions-card,.result-actions,.tools,.confirm-actions,.choices,.join,.board-tools,.premove-actions,.game-section-nav,.online,.eval-panel,.modal,.settings-tabs,.ink-choices) button {
-  background: linear-gradient(180deg,#223140,#182634);
+  background: var(--key-face);
   border: 1px solid var(--key-rim);
   border-radius: 8px;
   color: #f0eee8;
   box-shadow: var(--key-shadow);
   transform: none;
-  transition: background-color .12s, border-color .12s, box-shadow .10s, transform .10s;
+  transition: none;
 }
 .shell :is(.mode-card,.resume-card,.primary,.back-link,.settings-done,.theme-option,.set-option,.resign-action,.game-new,.live-button):hover:not(:disabled),
 .shell :is(.choice-grid,.cadence-grid,.increment-choices,.game-actions-card,.result-actions,.tools,.confirm-actions,.choices,.join,.board-tools,.premove-actions,.game-section-nav,.online,.eval-panel,.modal,.settings-tabs,.ink-choices) button:hover:not(:disabled) {
-  background: linear-gradient(180deg,#2c3c4b,#203040);
-  border-color: #697987;
+  background: var(--key-face);
+  border-color: var(--key-rim);
   transform: none;
 }
 .shell :is(.mode-card,.resume-card,.primary,.back-link,.settings-done,.theme-option,.set-option,.resign-action,.game-new,.live-button):active:not(:disabled),
@@ -79,16 +81,17 @@ body {
 .shell :is(.result-actions,.confirm-actions,.game-actions-card,.online,.modal) button.primary {
   --key-rim: #e3cda2;
   --key-base: #89764e;
-  background: linear-gradient(180deg,#f3ead7,#e7d9b8);
+  --key-face: #eee2c7;
+  background: var(--key-face);
   color: #19242d;
   font-weight: 750;
   border-color: var(--key-rim);
 }
 .shell :is(.primary,.mode-bot,.settings-done):hover:not(:disabled),
 .shell :is(.result-actions,.confirm-actions,.game-actions-card,.online,.modal) button.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg,#fcf3de,#eee0c1);
+  background: var(--key-face);
   color: #19242d;
-  border-color: #f2dfb5;
+  border-color: var(--key-rim);
 }
 .home-shell .mode-list { gap: 13px; }
 .home-shell .mode-card {
@@ -100,18 +103,19 @@ body {
 .home-shell .mode-bot .mode-subtitle { color: #38454e; }
 .home-shell .resume-card {
   border-color: #a58c5d;
-  background: linear-gradient(180deg,#2a3845,#1e2c39);
+  --key-face: #263441;
+  background: var(--key-face);
 }
 .shell :is(.choice-grid,.cadence-grid,.increment-choices,.theme-grid,.set-grid,.settings-tabs) button[aria-pressed=true],
 .shell .board-tools button.tool-active,
 .shell .eval-panel button[aria-pressed=true] {
-  background: linear-gradient(180deg,#222b33,#34352f) !important;
-  color: #f2dbae !important;
-  border-color: #bb9d68 !important;
-  box-shadow: inset 0 1px 4px #0004, inset 0 -1px 0 #d5b7761f, 0 1px 0 #060e17;
+  background: #26343f !important;
+  color: #f1e7d2 !important;
+  border-color: #d2bb89 !important;
+  box-shadow: 0 1px 0 #060e17;
 }
 .shell :is(.choice-grid,.cadence-grid,.increment-choices,.theme-grid,.set-grid,.settings-tabs) button[aria-pressed=true] span {
-  color: #e3c78f !important;
+  color: #e6d8bb !important;
 }
 .shell :is(.mode-card,.resume-card,.primary,.back-link,.settings-done,.theme-option,.set-option,.resign-action,.game-new,.live-button):disabled,
 .shell :is(.choice-grid,.cadence-grid,.increment-choices,.game-actions-card,.result-actions,.tools,.confirm-actions,.choices,.join,.board-tools,.premove-actions,.game-section-nav,.online,.eval-panel,.modal,.settings-tabs,.ink-choices) button:disabled {
@@ -338,19 +342,21 @@ body {
 .shell .game-actions-card button.resign-action,
 .shell .modal button.danger {
   --key-base: #210f12;
-  background: linear-gradient(180deg,#493038,#35242b);
+  --key-face: #422d34;
+  background: var(--key-face);
   border-color: #91606a;
   color: #f3c8c8;
   font-weight: 700;
 }
 .shell .game-actions-card button.resign-action:hover:not(:disabled),
 .shell .modal button.danger:hover:not(:disabled) {
-  background: linear-gradient(180deg,#5b3a42,#422a33);
-  border-color: #b27f82;
+  background: var(--key-face);
+  border-color: #91606a;
 }
 .interior-shell.playing .premove-actions button {
   --key-base: #16101f;
-  background: linear-gradient(180deg,#332b45,#252137);
+  --key-face: #30273e;
+  background: var(--key-face);
   border-color: #7d61ad;
   color: #e0d0ff;
 }
@@ -427,4 +433,25 @@ body {
   .shell :is(.choice-grid,.cadence-grid,.increment-choices,.game-actions-card,.result-actions,.tools,.confirm-actions,.choices,.join,.board-tools,.premove-actions,.game-section-nav,.online,.eval-panel,.modal,.settings-tabs,.ink-choices) button {
     transition: none;
   }
+}
+
+/* Immediate interaction feedback on every surface, including native switches.
+   Keep pointer-up activation (and keyboard activation) rather than triggering
+   destructive buttons during a press. The artwork and material shadows stay. */
+.shell button:not(.square),
+.shell input[type=checkbox],
+.shell select {
+  touch-action: manipulation;
+  transition: none;
+}
+.interior-shell .switch-group .setting-row input[type=checkbox],
+.interior-shell .switch-group .setting-row input[type=checkbox]::after {
+  transition: none;
+}
+.interior-shell .switch-group .setting-row input[type=checkbox]:checked {
+  box-shadow: none;
+}
+.interior-shell .game-sidebar .move-row button.move-current {
+  background: #2b3843;
+  color: #eee2c7;
 }

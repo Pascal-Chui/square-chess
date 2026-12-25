@@ -1174,19 +1174,20 @@ header {
 }
 .square.selected {
   box-shadow:
-    inset 0 0 0 3px #f3cb64,
-    inset 0 0 0 100px #ffce4050;
+    inset 0 0 0 3px #d7ad5b;
 }
 .square.last {
   box-shadow: inset 0 0 0 100px #e4b63a3d;
 }
 .square.selected.last {
   box-shadow:
-    inset 0 0 0 3px #f3cb64,
-    inset 0 0 0 100px #ffce4050;
+    inset 0 0 0 3px #d7ad5b;
 }
 .square.check {
   box-shadow: inset 0 0 0 100px #db565b7a;
+}
+.square.selected.check {
+  box-shadow: inset 0 0 0 3px #d7ad5b, inset 0 0 0 100px #db565b7a;
 }
 .square .hint {
   background: #111d2d65;
@@ -1234,7 +1235,7 @@ header {
   z-index: 4;
 }
 .piece-arrival {
-  animation: slide-piece 115ms cubic-bezier(0.22, 0.7, 0.3, 1) both;
+  animation: slide-piece 55ms ease-out both;
 }
 @keyframes slide-piece {
   from {
