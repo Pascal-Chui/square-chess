@@ -7,17 +7,94 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <meta name="theme-color" content="#101923" />
+    <title>Square Chess : jouer aux échecs avec un ami, gratuit et sans compte</title>
     <meta
       name="description"
-      content="Square Chess, jeu d’échecs 2D. Jouez avec un ami ou contre l’ordinateur."
+      content="Jouez aux échecs en ligne avec un ami grâce à un simple lien, à deux sur le même écran ou contre l’ordinateur. Gratuit, sans compte et en français."
     />
+    <!-- Adresse publique remplacée au build : voir SITE_URL dans vite.config.ts. -->
+    <link rel="canonical" href="%SITE_URL%" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Square Chess" />
+    <meta property="og:locale" content="fr_CA" />
+    <meta property="og:url" content="%SITE_URL%" />
+    <meta property="og:title" content="Square Chess : jouez aux échecs avec un ami" />
+    <meta
+      property="og:description"
+      content="Une partie d’échecs en ligne par un simple lien, ou contre l’ordinateur. Gratuit, sans compte et en français."
+    />
+    <meta property="og:image" content="%SITE_URL%assets/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Un roi ivoire et un cavalier noir sur un échiquier, avec le titre Square Chess"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Square Chess : jouez aux échecs avec un ami" />
+    <meta
+      name="twitter:description"
+      content="Une partie d’échecs en ligne par un simple lien, ou contre l’ordinateur. Gratuit, sans compte et en français."
+    />
+    <meta name="twitter:image" content="%SITE_URL%assets/og-image.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./assets/icon.png" />
     <link rel="apple-touch-icon" href="./assets/icon.png" />
-    <title>Square Chess</title>
+    <style>
+      /* Texte d'accueil lisible sans JavaScript. React le remplace dès que l'app démarre. */
+      .seo-intro {
+        max-width: 42rem;
+        margin: 0 auto;
+        padding: 12vh 1.5rem 3rem;
+        color: #eef0f2;
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.55;
+      }
+      .seo-intro h1 {
+        margin: 0 0 0.75rem;
+        color: #d5b776;
+        font-size: 2.25rem;
+      }
+      .seo-intro p,
+      .seo-intro li {
+        color: #c9d2da;
+      }
+      .seo-intro ul {
+        padding-left: 1.25rem;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="seo-intro">
+        <h1>Square Chess</h1>
+        <p>
+          Square Chess est un jeu d’échecs gratuit, en français et sans compte.
+          Jouez en ligne avec un ami grâce à un lien d’invitation, à deux sur le
+          même écran, ou contre l’ordinateur.
+        </p>
+        <ul>
+          <li>
+            Partie en ligne avec un ami : créez un salon privé et envoyez-lui le
+            lien d’invitation.
+          </li>
+          <li>Partie à deux sur le même appareil, avec ou sans pendule.</li>
+          <li>
+            Partie contre l’ordinateur sur six niveaux, de Découverte à
+            Puissance max.
+          </li>
+          <li>Revue de la partie coup par coup et export au format PGN.</li>
+          <li>Application installable sur ordinateur et sur téléphone.</li>
+        </ul>
+        <noscript>
+          <p>
+            Square Chess a besoin de JavaScript pour afficher l’échiquier.
+            Activez-le dans votre navigateur pour jouer.
+          </p>
+        </noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
